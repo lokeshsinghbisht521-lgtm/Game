@@ -1,11 +1,11 @@
 /* ELEMENTAL CLASH — cinematic arena renderer.
  *
  * Layered arena: snow field -> rune dais -> courtyard props -> mountains/sky.
- * Fighters are original procedural models from fighters.js. All pooled effects
+ * Fighters are skinned humans from human-fighters.js. All pooled effects
  * are created once; the render loop only updates transforms and opacity.
  */
 import * as THREE from './vendor/three/three.module.js';
-import { createFighter, updateFighter } from './fighters.js';
+import { createFighter, updateFighter } from './human-fighters.js';
 
 const ELEMENT_COLORS = [0xff6a24, 0x7fe9ff, 0xd8ff52, 0x93ff9f, 0x7fffe2, 0xb184ff];
 const IDS = ['inferno', 'frost', 'volt', 'terra', 'zephyr', 'umbra'];
@@ -291,10 +291,8 @@ export function createArenaRenderer(canvas) {
     if (existing && existing.element === element) return;
     if (existing) {
       scene.remove(existing.root);
-      existing.root.traverse((o) => {
-        if (!o.isMesh) return;
-        for (const m of (Array.isArray(o.material) ? o.material : [o.material])) m.dispose?.();
-      });
+      existing.disposed = true;
+      existing.material?.dispose(); // Costume resources are shared across rigs.
     }
     const c = createFighter(element);
     characters[slot] = c;

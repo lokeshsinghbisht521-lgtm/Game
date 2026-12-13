@@ -1,0 +1,758 @@
+/* Grab3D CC0 skinned humans. See assets/README.md for provenance. */
+import { mergeGeometries } from './vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
+import * as THREE from './vendor/three/three.module.js';
+import { GLTFLoader } from './vendor/three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from './vendor/three/examples/jsm/utils/SkeletonUtils.js';
+
+const SOURCES = {
+  man: './assets/humans/man-rigged.glb',
+  woman: './assets/humans/woman-rigged.glb',
+};
+
+const SPEC = {
+  inferno: { gender: 'man', height: 1.02, bulk: 1.12 },
+  frost: { gender: 'man', height: 1.03, bulk: 0.93 },
+  volt: { gender: 'man', height: 1.0, bulk: 0.98 },
+  terra: { gender: 'man', height: 1.06, bulk: 1.16 },
+  zephyr: { gender: 'woman', height: 1.01, bulk: 0.95 },
+  umbra: { gender: 'woman', height: 1.0, bulk: 0.92 },
+};
+
+const PALETTE = {
+  inferno: {
+    skin: 0x975b42,
+    armor: 0x2a1216,
+    plate: 0xa32c1d,
+    trim: 0xe8bb63,
+    cloth: 0x3c1214,
+    cloth2: 0x140c0c,
+    glow: 0xff5a1e,
+    metal: 0x9a5f31,
+    leather: 0x4a2c1d,
+    hair: 0x2a1a12,
+  },
+  frost: {
+    skin: 0xf2d9cb,
+    armor: 0x5c7d95,
+    plate: 0x9fbad6,
+    trim: 0x82caf3,
+    cloth: 0x2c5571,
+    cloth2: 0x183141,
+    glow: 0x7fe9ff,
+    metal: 0xd7e7f2,
+    leather: 0x35506a,
+    hair: 0xe4eef4,
+  },
+  volt: {
+    skin: 0xb78160,
+    armor: 0x22385e,
+    plate: 0xeef2f6,
+    trim: 0xf1c74f,
+    cloth: 0x2b4f8f,
+    cloth2: 0x17243f,
+    glow: 0xd6ff4a,
+    metal: 0xe8c76e,
+    leather: 0x5a3c26,
+    hair: 0x3a2418,
+  },
+  terra: {
+    skin: 0x8d5c3b,
+    armor: 0x3b5328,
+    plate: 0x487533,
+    trim: 0xd0ab54,
+    cloth: 0x3c6630,
+    cloth2: 0x22391b,
+    glow: 0x8bff9a,
+    metal: 0xa8833f,
+    leather: 0x5c4227,
+    hair: 0x224d30,
+  },
+  zephyr: {
+    skin: 0xf3ddd0,
+    armor: 0x86b2af,
+    plate: 0xd8efec,
+    trim: 0xf2fffd,
+    cloth: 0x188d86,
+    cloth2: 0x24706e,
+    glow: 0x7fffe2,
+    metal: 0xcce9e5,
+    leather: 0x3d6a68,
+    hair: 0xeef4f6,
+  },
+  umbra: {
+    skin: 0xdcc3b8,
+    armor: 0x16111d,
+    plate: 0x2e2438,
+    trim: 0x9a75d8,
+    cloth: 0x231a2e,
+    cloth2: 0x0d0912,
+    glow: 0xa96bff,
+    metal: 0x57406e,
+    leather: 0x2a2030,
+    hair: 0x1b1420,
+  },
+};
+
+/* --- asset loading ------------------------------------------------------- */
+
+const loader = new GLTFLoader();
+const sourcePromises = {};
+function preload(kind) {
+  if (!sourcePromises[kind]) {
+    sourcePromises[kind] = new Promise((resolve, reject) => {
+      loader.load(SOURCES[kind], (gltf) => resolve(gltf), undefined, reject);
+    }).catch((error) => {
+      console.error('fighter model failed to load:', kind, error);
+      return null;
+    });
+  }
+  return sourcePromises[kind];
+}
+
+const geoCache = new Map();
+const geo = (key, make) => {
+  let g = geoCache.get(key);
+  if (!g) {
+    g = make();
+    geoCache.set(key, g);
+  }
+  return g;
+};
+const boxGeo = (w, h, d) => geo('b' + w + h + d, () => new THREE.BoxGeometry(w, h, d));
+const sphGeo = (r, s = 14) =>
+  geo('s' + r + s, () => new THREE.SphereGeometry(r, s, Math.max(8, Math.round(s * 0.7))));
+
+const torGeo = (r, t, s = 26) => geo('t' + r + t + s, () => new THREE.TorusGeometry(r, t, 8, s));
+
+const octGeo = (r) => geo('o' + r, () => new THREE.OctahedronGeometry(r, 0));
+
+const matCache = new Map();
+function mat(color, roughness = 0.8, metalness = 0.05, emissive = 0x000000, emissiveIntensity = 0) {
+  const key = [color, roughness, metalness, emissive, emissiveIntensity].join('|');
+  let m = matCache.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive, emissiveIntensity });
+    matCache.set(key, m);
+  }
+  return m;
+}
+function sideMat(color, roughness = 0.75, metalness = 0.08) {
+  const key = 'side' + color + roughness + metalness;
+  let m = matCache.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color, roughness, metalness, side: THREE.DoubleSide });
+    matCache.set(key, m);
+  }
+  return m;
+}
+
+function piece(parent, geometry, material, position = [0, 0, 0], rotation = [0, 0, 0], scale = [1, 1, 1]) {
+  const m = new THREE.Mesh(geometry, material);
+  m.position.set(...position);
+  m.rotation.set(...rotation);
+  m.scale.set(...scale);
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+}
+
+// Paint in bind space so fabric boundaries deform with the skin.
+function suit(source, id, c, female) {
+  const m = source.clone();
+  m.metalness = 0;
+  m.roughness = 0.73;
+  m.customProgramCacheKey = () => id;
+  m.onBeforeCompile = (shader) => {
+    for (const key of ['skin', 'cloth', 'cloth2', 'plate', 'leather', 'hair']) {
+      shader.uniforms[key] = { value: new THREE.Color(c[key]) };
+    }
+    shader.vertexShader =
+      'varying vec3 rest;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nrest = position * ' + (female ? '1.07143' : '1.0') + ';',
+      );
+    shader.fragmentShader =
+      `
+      varying vec3 rest;
+      uniform vec3 skin, cloth, cloth2, plate, leather, hair;
+    ` +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `
+      #include <map_fragment>
+      float y=rest.y, x=abs(rest.x);
+      vec3 base=diffuseColor.rgb;
+      float l=dot(base,vec3(.3,.6,.1));
+      bool arm=x>.19+max(0.,1.28-y)*.21;
+      vec3 tint=cloth2;
+      if(y>1.49 || (y>1.42 && x<.09)) {
+        diffuseColor.rgb=base*skin*vec3(1.35,1.65,1.85);
+        ${
+          ['zephyr', 'frost', 'terra'].includes(id)
+            ? `
+          if(y>1.725 || (y>1.57 && (rest.z<.04 || x>.084) && l<.07))
+            diffuseColor.rgb=hair*(.46+5.*l);`
+            : ''
+        }
+        ${
+          id === 'inferno' || id === 'terra'
+            ? `
+          float jaw = 1.566 + .72*x + .004*sin(x*1391.);
+          if(y>1.535 && y<jaw && rest.z>.055)
+            diffuseColor.rgb*=${id === 'terra' ? '.095' : '.24'};
+        `
+            : ''
+        }
+      } else {
+        if(y<.172) tint=${id === 'volt' ? 'leather' : 'plate'};
+        else if(y<.5) tint=${id === 'umbra' ? 'cloth2' : 'plate'};
+        else if(arm && y>.77) tint=${id === 'volt' ? '(y<1.01?leather:cloth2)' : id === 'zephyr' || id === 'terra' ? 'skin' : 'cloth'};
+        else if(y>1.) tint=${id === 'terra' ? 'skin' : 'cloth'};
+        diffuseColor.rgb=tint*(.62+1.7*l);
+        ${id === 'terra' || id === 'zephyr' ? 'if(arm && y>.77 && y<1.34) diffuseColor.rgb=base*skin*1.6;' : ''}
+      }
+    `,
+      );
+  };
+  return m;
+}
+
+const V = THREE.Vector3;
+function strand(parent, material, coords, radius) {
+  const path = new THREE.CatmullRomCurve3(coords.map((p) => new V(...p)));
+  return piece(
+    parent,
+    geo(JSON.stringify([coords, radius]), () => new THREE.TubeGeometry(path, 12, radius, 6)),
+    material,
+  );
+}
+
+// Elliptical sections, with a lowered front point for overlapping armour.
+function shell(parent, material, rows, arc = Math.PI * 2) {
+  const geometry = geo(JSON.stringify([rows, arc]), () => {
+    const vertices = [],
+      indices = [];
+    rows.forEach(([y, w, d, drop = 0], j) => {
+      for (let i = 0; i <= 24; i++) {
+        const a = arc * (i / 24 - 0.5);
+        vertices.push(w * Math.sin(a), y - drop * (1 - Math.abs(Math.sin(a))), d * Math.cos(a));
+        const n = j * 25 + i;
+        if (i && j) indices.push(n - 26, n - 25, n, n - 26, n, n - 1);
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    return g;
+  });
+  return piece(parent, geometry, material);
+}
+
+const halos = new Map();
+function aura(color) {
+  if (!halos.has(color)) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext('2d'),
+      gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gradient.addColorStop(0, '#fff');
+    gradient.addColorStop(0.43, '#ffffff66');
+    gradient.addColorStop(1, '#ffffff00');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 64, 64);
+    halos.set(
+      color,
+      new THREE.SpriteMaterial({
+        color,
+        map: new THREE.CanvasTexture(canvas),
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+  }
+  return halos.get(color);
+}
+
+function dress(f) {
+  const { bones, element: id, model } = f,
+    c = PALETTE[id];
+  const female = SPEC[id].gender === 'woman',
+    earth = id === 'terra',
+    ice = id === 'frost',
+    wind = id === 'zephyr',
+    shadow = id === 'umbra',
+    bolt = id === 'volt',
+    fire = id === 'inferno';
+  const trim = sideMat(c.trim, 0.28, 0.44),
+    metal = sideMat(c.plate, 0.32, 0.38),
+    dark = sideMat(c.armor, 0.5, 0.26),
+    fabric = sideMat(ice ? 0xbedbea : fire ? 0xa91f17 : c.cloth),
+    glow = mat(c.glow, 0.4, 0, c.glow, 1.8);
+  // Convert metre-based costume coordinates into each joint's local bind frame.
+  model.updateMatrixWorld(true);
+  function anchor(name, x = 0, y = 0, z = 0) {
+    const g = new THREE.Group(),
+      b = bones[name];
+    b.getWorldPosition(g.position);
+    g.scale.setScalar(female ? 0.934 : 1);
+    g.position.addScaledVector(new V(x, y, z), g.scale.x);
+    b.attach(g);
+    return g;
+  }
+  const body = anchor('Spine01', 0, 0, 0.019),
+    belt = anchor('Hips', 0, 0.012, 0.02);
+  if (female) body.scale.x *= 0.88;
+  for (let i = 0; i < 3; i++) {
+    const y = -0.19 + i * 0.061,
+      w = 0.178 + i * 0.009;
+    if (!earth) {
+      shell(body, shadow ? dark : i === 2 ? metal : wind ? fabric : dark, [
+        [y, w, 0.143, 0.038],
+        [y + 0.085, w + 0.005, 0.15, 0.028],
+      ]);
+      shell(body, trim, [
+        [y, w + 0.002, 0.145, 0.038],
+        [y + 0.008, w + 0.002, 0.146, 0.038],
+      ]);
+    }
+  }
+  if (!earth) {
+    shell(body, wind ? fabric : metal, [
+      [-0.022, 0.201, 0.158, 0.066],
+      [0.084, 0.239, 0.182, 0.025],
+      [0.165, 0.218, 0.151],
+      [0.222, 0.095, 0.106],
+    ]);
+    shell(body, trim, [
+      [-0.024, 0.204, 0.161, 0.066],
+      [-0.01, 0.211, 0.167, 0.066],
+    ]);
+  }
+  shell(belt, dark, [
+    [-0.045, 0.205, 0.159],
+    [0.05, 0.196, 0.15],
+  ]);
+  for (const y of [-0.04, 0.043])
+    shell(belt, trim, [
+      [y, 0.206, 0.161],
+      [y + 0.009, 0.206, 0.161],
+    ]);
+  function gem(g, y, z, r) {
+    piece(g, octGeo(r), trim, [0, y, z], [0, 0, 0], [0.78, 1.2, 0.5]);
+    piece(g, octGeo(r * 0.66), glow, [0, y, z + r * 0.31], [0, 0, 0], [0.75, 1.25, 0.5]);
+  }
+  gem(belt, 0, 0.164, earth ? 0.086 : 0.05);
+  if (earth) {
+    strand(
+      body,
+      trim,
+      [
+        [-0.137, 0.212, 0.064],
+        [-0.123, 0.125, 0.146],
+        [0, 0.041, 0.199],
+        [0.124, 0.125, 0.146],
+        [0.137, 0.212, 0.064],
+      ],
+      0.009,
+    );
+  }
+  if (!earth) gem(body, 0.054, 0.181, 0.045);
+  for (const s of [-1, 1]) {
+    const side = s === 1 ? 'Left' : 'Right';
+    strand(
+      body,
+      earth ? dark : trim,
+      [
+        [s * 0.138, 0.207, 0.075],
+        [s * 0.11, 0.142, 0.151],
+        [s * 0.07, 0.075, 0.18],
+        [0, 0.024, 0.189],
+      ],
+      earth ? 0.03 : 0.009,
+    );
+    const shoulder = anchor(side + 'Arm');
+    for (let i = 0; i < (ice || fire ? 2 : 1); i++) {
+      const g = new THREE.Group();
+      shoulder.add(g);
+      g.position.set(s * i * 0.034, -i * 0.064, 0.017);
+      g.rotation.z = s * (ice ? 0.44 : 0.22);
+      shell(g, fire ? dark : metal, [
+        [-0.043, 0.139, 0.154],
+        [0.024, 0.138, 0.147],
+        [0.088, 0.082, 0.102],
+        [0.104, 0.005, 0.006],
+      ]);
+      shell(g, trim, [
+        [-0.046, 0.142, 0.156],
+        [-0.029, 0.143, 0.158],
+      ]);
+    }
+    strand(
+      body,
+      trim,
+      [
+        [s * 0.193, 0.118, 0.106],
+        [s * 0.131, 0.066, 0.154],
+        [s * 0.09, 0.019, 0.17],
+        [s * 0.022, -0.048, 0.167],
+      ],
+      0.005,
+    );
+    if (shadow)
+      strand(
+        body,
+        dark,
+        [
+          [s * 0.172, 0.15, 0.118],
+          [0, 0.05, 0.193],
+          [-s * 0.15, -0.125, 0.128],
+        ],
+        0.018,
+      );
+    if (bolt)
+      piece(belt, boxGeo(0.085, 0.102, 0.055), mat(c.leather), [s * 0.134, 0, 0.128], [0, s * 0.54, 0]);
+    const cuff = anchor(side + 'ForeArm', s * 0.076, -0.1, 0.049);
+    cuff.quaternion.multiply(
+      new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), new V(-s * 0.15, 0.18, -0.1).normalize()),
+    );
+    shell(cuff, bolt ? dark : metal, [
+      [-0.115, 0.055, 0.055],
+      [0.07, 0.084, 0.083],
+      [0.11, 0.087, 0.085, 0.02],
+    ]);
+    for (const y of [-0.103, 0.077])
+      shell(cuff, trim, [
+        [y, y < 0 ? 0.061 : 0.089, y < 0 ? 0.061 : 0.089],
+        [y + 0.014, y < 0 ? 0.061 : 0.089, y < 0 ? 0.061 : 0.089],
+      ]);
+    const shin = anchor(side + 'Leg', s * 0.01, -0.2, -0.02);
+    shell(shin, shadow ? dark : metal, [
+      [-0.206, 0.076, 0.09],
+      [-0.05, 0.089, 0.103],
+      [0.12, 0.101, 0.11],
+      [0.18, 0.095, 0.114, -0.043],
+    ]);
+    shell(shin, trim, [
+      [0.157, 0.1, 0.116, -0.043],
+      [0.176, 0.099, 0.117, -0.043],
+    ]);
+    const foot = anchor(side + 'Foot', 0, -0.1, 0.066);
+    piece(
+      foot,
+      sphGeo(0.092),
+      earth ? mat(c.leather) : bolt ? mat(c.leather) : dark,
+      [0, 0.044, 0],
+      [0, s * 0.28, 0],
+      [0.93, 0.7, 1.71],
+    );
+    piece(foot, sphGeo(0.1), bolt ? trim : dark, [0, 0, 0], [0, s * 0.28, 0], [0.83, 0.29, 1.6]);
+    if (!bolt) {
+      if (s === 1 && (fire || earth || ice)) {
+        const panel = anchor('Hips', 0, -0.02, 0.11);
+        panel.rotation.y = 0;
+        const end = ice ? -0.56 : -0.34;
+        shell(
+          panel,
+          ice ? metal : dark,
+          [
+            [end, 0.31, 0.215, 0.078],
+            [-0.09, 0.244, 0.176],
+            [-0.02, 0.195, 0.077],
+          ],
+          0.78,
+        );
+        shell(
+          panel,
+          trim,
+          [
+            [end, 0.312, 0.218, 0.078],
+            [end + 0.014, 0.311, 0.218, 0.078],
+          ],
+          0.78,
+        );
+      }
+      const skirt = anchor('Hips', 0, 0, 0.018);
+      skirt.rotation.y = s * (shadow || wind ? 1.65 : 1.05);
+      const length = ice ? 0.52 : wind || shadow ? 0.65 : 0.32;
+      shell(
+        skirt,
+        fabric,
+        [
+          [-length, 0.347, 0.258, 0.095],
+          [-0.135, 0.268, 0.208, 0.03],
+          [-0.021, 0.207, 0.158],
+        ],
+        1.66,
+      );
+      shell(
+        skirt,
+        trim,
+        [
+          [-length, 0.35, 0.26, 0.095],
+          [0.014 - length, 0.348, 0.261, 0.095],
+        ],
+        1.66,
+      );
+      skirt.userData.rest = skirt.quaternion.clone();
+      f.tails.push(skirt);
+    }
+    if (ice || shadow || wind) {
+      const cape = anchor('Spine', s * 0.08, 0, -0.095);
+      cape.rotation.y = Math.PI + s * 0.41;
+      shell(
+        cape,
+        fabric,
+        [
+          [wind ? -1.16 : shadow ? -1.04 : -0.63, 0.33, 0.255, 0.1],
+          [-0.3, 0.224, 0.133],
+          [0.055, 0.126, 0.028],
+        ],
+        wind ? 0.51 : 1.85,
+      );
+      cape.userData.rest = cape.quaternion.clone();
+      f.tails.push(cape);
+    }
+    const hand = anchor(side + 'Hand', s * 0.034, -0.047, 0.017);
+    hand.userData.size = hand.scale.x;
+    f.fx.push(hand);
+    const halo = new THREE.Sprite(aura(c.glow));
+    halo.scale.setScalar(0.45);
+    hand.add(halo);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3,
+        x = 0.081 * Math.cos(a),
+        z = 0.081 * Math.sin(a);
+      if (fire || shadow) {
+        strand(
+          hand,
+          i % 2 ? glow : mat(c.glow),
+          [
+            [x, -0.069, z],
+            [x * 1.27, 0.024, z],
+            [x * 0.77, 0.113, z],
+            [x * 1.22, 0.171 + 0.042 * Math.sin(i), z],
+          ],
+          0.014,
+        );
+      } else if (wind || earth) {
+        if (i < 3)
+          piece(hand, torGeo(0.12 + i * 0.014, 0.004), glow, [0, (i - 1) * 0.052, 0], [1.14, i * 0.38, 0]);
+      } else if (bolt) {
+        strand(
+          hand,
+          glow,
+          [
+            [x, -0.06, z],
+            [x * 1.4, 0.05, z],
+            [x * 0.7, 0.09, z],
+            [x * 1.25, 0.21, z],
+          ],
+          0.004,
+        );
+      } else
+        piece(
+          hand,
+          octGeo(0.042),
+          i % 2 ? glow : metal,
+          [x, 0.035, z],
+          [z * 5, 0, -x * 5],
+          [0.64, ice ? 2.25 : 3.4, 0.67],
+        );
+    }
+  }
+  const head = anchor('Head', 0, 0, 0.016);
+  if (shadow) {
+    const hood = sideMat(0x301643);
+    shell(
+      head,
+      hood,
+      [
+        [-0.071, 0.198, 0.167],
+        [0.087, 0.14, 0.144],
+        [0.222, 0.136, 0.149],
+        [0.292, 0.084, 0.094],
+        [0.317, 0.004, 0.005],
+      ],
+      4.87,
+    ).rotation.y = Math.PI;
+    for (const s of [-1, 1])
+      strand(
+        head,
+        hood,
+        [
+          [s * 0.139, -0.039, 0.091],
+          [s * 0.104, 0.142, 0.128],
+          [s * 0.077, 0.235, 0.13],
+          [0, 0.282, 0.097],
+        ],
+        0.022,
+      );
+  }
+  if (fire) {
+    for (let i = 0; i < 36; i++) {
+      const x = 0.079 * Math.sin(i * 19),
+        z = 0.06 * Math.cos(i * 16);
+      strand(
+        head,
+        mat(i % 3 ? c.hair : 0x45271a),
+        [
+          [x, 0.216, z],
+          [x - 0.012, 0.252, z],
+          [x + 0.014, 0.267 + 0.015 * Math.sin(i), z + 0.024],
+          [x + 0.021, 0.254, z + 0.035],
+        ],
+        0.01,
+      );
+    }
+  }
+  if (ice || earth || wind) {
+    for (let i = 0; i < 32; i++) {
+      const a = (i / 31 - 0.5) * 4.78,
+        x = Math.sin(a),
+        z = -Math.cos(a),
+        d = 0.21 + 0.088 * Math.sin(i * 8);
+      strand(
+        head,
+        mat(i % 3 ? c.hair : earth ? 0x19472b : 0xa9bccb),
+        [
+          [x * 0.019, 0.264, z * 0.056],
+          [x * 0.094, 0.224, z * 0.098],
+          [x * 0.111, 0.105, z * 0.12],
+          [x * (0.126 + 0.012 * Math.cos(i * 7)), -0.015, z * 0.137 - 0.018],
+          [x * (wind ? 0.29 : earth ? 0.207 : 0.16), -d, z * 0.17 - 0.091],
+        ],
+        earth ? 0.017 : 0.014,
+      );
+    }
+  }
+  if (earth) {
+    for (let i = -10; i <= 10; i++) {
+      const a = i * 0.13;
+      strand(
+        head,
+        mat(0x261912),
+        [
+          [0.073 * Math.sin(a), 0.046 + 0.035 * Math.abs(a), 0.085 * Math.cos(a)],
+          [0.075 * Math.sin(a), 0.012, 0.096 * Math.cos(a)],
+          [0.057 * Math.sin(a), -0.024 + 0.014 * Math.abs(a) + 0.004 * Math.sin(i * 9), 0.085 * Math.cos(a)],
+        ],
+        0.007,
+      );
+    }
+  }
+}
+
+export function createFighter(element) {
+  if (!Object.hasOwn(SPEC, element)) element = 'inferno';
+  const spec = SPEC[element];
+  const f = { element, root: new THREE.Group(), bones: {}, fx: [], tails: [], ready: false, fall: 0 };
+  preload(spec.gender).then((asset) => {
+    if (!asset || f.disposed) return;
+    const model = (f.model = cloneSkinned(asset.scene));
+    model.traverse((o) => {
+      if (o.isBone) f.bones[o.name] = o;
+      if (o.isMesh) {
+        o.material = f.material = suit(o.material, element, PALETTE[element], spec.gender === 'woman');
+        o.frustumCulled = false;
+        o.castShadow = true;
+      }
+    });
+    dress(f);
+    // Batch static locks sharing one bone and material.
+    const groups = new Map();
+    model.traverse((o) => {
+      if (o.geometry?.type !== 'TubeGeometry') return;
+      const key = o.parent.uuid + o.material.uuid;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(o);
+    });
+    for (const locks of groups.values()) {
+      if (locks.length < 2) continue;
+      const parent = locks[0].parent;
+      const merged = geo(locks.map((o) => o.geometry.uuid).join(), () =>
+        mergeGeometries(locks.map((o) => o.geometry)),
+      );
+      parent.remove(...locks);
+      piece(parent, merged, locks[0].material);
+    }
+    const scale = (4.1 * spec.height) / (spec.gender === 'woman' ? 1.68 : 1.8);
+    model.scale.set(scale * spec.bulk, scale, scale);
+    f.root.add(model);
+    f.rest = Object.values(f.bones).map((b) => [b, b.quaternion.clone()]);
+    f.mixer = new THREE.AnimationMixer(model);
+    for (const clip of asset.animations) f[clip.name] = f.mixer.clipAction(clip).play();
+    f.ready = true;
+  });
+  return f;
+}
+
+// Rotate around the character's axes, independent of each bone's local roll.
+const axis = new V(),
+  q = new THREE.Quaternion(),
+  parentQ = new THREE.Quaternion();
+function turn(b, x, y, z) {
+  b.parent.getWorldQuaternion(parentQ);
+  axis.set(x, y, z);
+  const angle = axis.length();
+  if (!angle) return;
+  axis.normalize().applyQuaternion(parentQ.invert());
+  b.quaternion.premultiply(q.setFromAxisAngle(axis, angle));
+}
+
+export function updateFighter(f, state, t, dt) {
+  if (!f.ready) return;
+  const { bones: b, model } = f;
+  const speed = Math.hypot(state.vx || 0, state.vz || 0),
+    air = state.y > 0.04,
+    ko = state.hp <= 0;
+  const move = air || ko ? 0 : Math.min(1, speed / 1.8),
+    run = THREE.MathUtils.clamp((speed - 4) / 3, 0, 1);
+  const hit = Math.min(1, (state.flash || 0) / 5),
+    guard = Boolean(state.guard) && !ko;
+  const jab = Math.sin(Math.PI * Math.min(1, (state.attackPose || 0) / 7));
+  const heavy = Math.sin(Math.PI * Math.min(1, (state.heavyPose || 0) / 12));
+  for (const [bone, rest] of f.rest) bone.quaternion.copy(rest);
+  f.walk.setEffectiveWeight(move * (1 - run));
+  f.run.setEffectiveWeight(move * run);
+  f.mixer.update(dt);
+  // Preserve unchanged clip tracks for the mixer before adding this frame�s offsets.
+  for (const [bone, rest] of f.rest) rest.copy(bone.quaternion);
+  f.fall = ko ? Math.min(1, f.fall + dt * 3) : 0;
+  model.rotation.x = -1.52 * f.fall;
+  model.position.y = 0.46 * f.fall;
+  // Work in model space while applying the overlays.
+  const yaw = f.root.rotation.y;
+  f.root.rotation.y = 0;
+  turn(
+    b.Spine02,
+    0.04 + 0.028 * Math.sin(t * 3) + 0.22 * heavy - 0.23 * hit + 0.15 * run,
+    0.31 * jab - 0.44 * heavy,
+    0,
+  );
+  turn(b.Head, 0.11 * guard - 0.16 * hit, 0.055 * Math.sin(t * 1.4), 0);
+  for (const s of [-1, 1]) {
+    const side = s === 1 ? 'Left' : 'Right',
+      punch = s === 1 ? jab : heavy;
+    const stance = (1 - move * 0.85) * (1 - f.fall);
+    const bend = guard ? 1.65 : 1.01 + s * 0.21 + 0.06 * Math.sin(3 * t);
+    turn(b[side + 'Arm'], -0.22 * stance - 0.36 * guard - 1.18 * punch, -s * 0.5 * punch, -s * 0.28 * stance);
+    turn(b[side + 'ForeArm'], -bend * stance + 0.83 * punch, -s * 0.4 * stance, -s * 0.31 * stance);
+    turn(b[side + 'UpLeg'], air ? (s === 1 ? -0.89 : -0.24) : s * 0.14 * stance, 0, s * 0.107 * stance);
+    turn(b[side + 'Leg'], air ? 0.86 : 0.09 * stance, 0, 0);
+  }
+  f.root.rotation.y = yaw;
+  f.material.emissive.setRGB(hit * 0.6, hit * 0.18, hit * 0.1);
+  for (const g of f.fx) {
+    g.visible = !ko;
+    // Keep rising effects upright even when the wrist turns.
+    g.parent.getWorldQuaternion(g.quaternion).invert();
+    g.rotateY(t * 3);
+    g.scale.setScalar(g.userData.size * (1 + 0.09 * Math.sin(11 * t) + (state.awaken > 0 ? 0.44 : 0)));
+  }
+  f.tails.forEach((g, i) => {
+    g.quaternion.copy(g.userData.rest);
+    g.rotateX(-0.06 - 0.08 * Math.sin(3 * t + i) - move * 0.17);
+  });
+}

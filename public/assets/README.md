@@ -1,9 +1,10 @@
 # Local 3D assets
 
-The six fighters are **original procedural models** built in `../fighters.js` from
-layered low-poly geometry, per-element materials, weapons and effects. They follow
-the six supplied character references (silhouette, palette, armour, hair/helmet,
-weapon, element) but are not the original meshes from those images.
+Grab3D supplied the rigged man and woman in humans/ under CC0 1.0 Universal.
+Both include AI-assisted meshes, skin and hair textures and walk/run clips.
+See [the original dedication and disclosure](humans/LICENSE.txt).
+We simplified the meshes, compressed base and normal maps to 1024 pixels,
+removed unused material maps and added local costume, pose and effect code.
 
 `anime-female-mage.glb` is the free-tier 3D Anime Female Mage by Dawn to Dusk Games.
 The creator labels the work CC0 1.0 Universal; source and license:
