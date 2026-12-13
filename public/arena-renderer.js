@@ -4,6 +4,7 @@
  * Fighters are skinned humans from human-fighters.js. All pooled effects
  * are created once; the render loop only updates transforms and opacity.
  */
+import { mergeGeometries } from './vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as THREE from './vendor/three/three.module.js';
 import { createFighter, updateFighter } from './human-fighters.js';
 
@@ -182,11 +183,35 @@ export function createArenaRenderer(canvas) {
   }
 
   addSky(scene, fogColor);
+  const sceneryStart = scene.children.length;
   addMountains(scene);
   const temple = addTemple(scene, mat, stone, trimStone);
   addTrees(scene, mat);
   addWallAndPylons(scene, mat, trimStone);
   addSnowBanks(scene, mat);
+  // Bake only static opaque scenery with identical materials and shadow flags.
+  // Dynamic seals, braziers, particles, sprites and fighters remain independent.
+  scene.updateMatrixWorld(true);
+  const batches = new Map();
+  for (const root of scene.children.slice(sceneryStart)) {
+    root.traverse(o => {
+      if (!o.isMesh || o.material.transparent || !o.geometry.index) return;
+      const key = [o.material.uuid, o.castShadow, o.receiveShadow].join('/');
+      if (!batches.has(key)) batches.set(key, []);
+      batches.get(key).push(o);
+    });
+  }
+  for (const meshes of batches.values()) {
+    if (meshes.length < 2) continue;
+    const first = meshes[0];
+    const geometry = mergeGeometries(meshes.map(o => o.geometry.clone().applyMatrix4(o.matrixWorld)));
+    if (!geometry) continue;
+    const batch = new THREE.Mesh(geometry, first.material);
+    batch.castShadow = first.castShadow;
+    batch.receiveShadow = first.receiveShadow;
+    scene.add(batch);
+    for (const o of meshes) o.removeFromParent();
+  }
   const snowfall = addSnowfall(scene, glowTex);
 
   // Contact shadows keep the fighters planted.

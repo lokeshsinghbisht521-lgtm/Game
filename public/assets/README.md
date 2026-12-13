@@ -6,6 +6,13 @@ See [the original dedication and disclosure](humans/LICENSE.txt).
 We simplified the meshes, compressed base and normal maps to 1024 pixels,
 removed unused material maps and added local costume, pose and effect code.
 
+Each fighter uses a separate mesh reshaped from the Grab3D CC0 sources at
+load time. The facial deformations, tapered locks, Terra torso, fitted clothing,
+trim and energy effects are original project code. No image from the design
+reference is embedded in the game. The two GLBs include all required textures.
+The armour and hair share the original skin's joints through inverse bind
+matrices, with independent skeletons and animation mixers per player.
+
 `anime-female-mage.glb` is the free-tier 3D Anime Female Mage by Dawn to Dusk Games.
 The creator labels the work CC0 1.0 Universal; source and license:
 https://dawn-to-dusk-games.itch.io/3d-anime-female-mage-character. It remains
