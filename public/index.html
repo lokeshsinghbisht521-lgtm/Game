@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<meta name="theme-color" content="#080b13" />
+<title>ELEMENTAL CLASH | Rise of the Six</title>
+<meta name="description" content="A cinematic 3D elemental arena fighter. Choose your warrior and command the elements." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23080b13'/%3E%3Cpath d='M16 4l6 10-6 14-6-14z' fill='%23e9c77b'/%3E%3C/svg%3E" />
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#080b13;
+  --panel:rgba(10,15,27,.9);
+  --line:rgba(166,190,255,.18);
+  --text:#f4f7ff;
+  --muted:#9aa8c1;
+  --gold:#e9c77b;
+  --gold-deep:#b88945;
+  --cyan:#6ce7ee;
+  --display:'Bahnschrift SemiCondensed','Barlow Condensed','Arial Narrow',system-ui,sans-serif;
+  --body:'Rajdhani','Segoe UI',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--body)}
+button,input{font:inherit}
+button{cursor:pointer;color:inherit}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+#game{
+  position:fixed;inset:0;
+  background:
+    radial-gradient(ellipse at 24% 35%,rgba(255,92,53,.14),transparent 30%),
+    radial-gradient(ellipse at 77% 34%,rgba(53,123,255,.16),transparent 32%),
+    radial-gradient(ellipse at 50% 50%,rgba(95,58,144,.12),transparent 43%),
+    linear-gradient(180deg,#17101f 0%,#0b0d18 52%,#04050b 100%);
+}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
+#vignette{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(2,5,12,.55),transparent 24%,transparent 70%,rgba(2,4,10,.72));box-shadow:inset 0 0 180px #02040b}
+#grain{position:absolute;inset:0;pointer-events:none;opacity:.08;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.35'/%3E%3C/svg%3E")}
+#topbar{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:22px 34px;z-index:5;pointer-events:none}
+#leave-match{pointer-events:auto;opacity:0;visibility:hidden;padding:8px 12px;font-size:11px}
+#leave-match.show{opacity:1;visibility:visible}
+#brand{font:900 24px/.9 var(--display);letter-spacing:.14em;text-shadow:0 2px 18px #000}
+#brand span{color:var(--gold)}
+#topmeta{font-size:12px;letter-spacing:.2em;color:#aab6ce;text-transform:uppercase}
+#status{position:absolute;top:82px;left:50%;transform:translateX(-50%);font:700 13px var(--display);letter-spacing:.22em;text-transform:uppercase;color:#dbe8ff;text-shadow:0 2px 12px #000;z-index:4;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- match HUD ---------- */
+.hud{
+  position:absolute;top:42px;width:min(35vw,420px);z-index:4;
+  opacity:0;transition:opacity .25s;pointer-events:none;
+  padding:9px 12px 10px;
+  background:linear-gradient(180deg,rgba(8,19,35,.82),rgba(8,19,35,.18));
+  border-bottom:1px solid rgba(193,220,246,.18);
+}
+.hud.show{opacity:1}
+.hud.left{left:18px;--side:left}
+.hud.right{right:18px;text-align:right;--side:right}
+.hud-head{display:flex;align-items:center;gap:10px}
+.hud.right .hud-head{flex-direction:row-reverse}
+.sigil{width:26px;height:26px;flex:0 0 auto;color:var(--c,#ff5a24);filter:drop-shadow(0 0 7px color-mix(in srgb,var(--c,#ff5a24),transparent 45%))}
+.sigil svg{width:100%;height:100%;display:block}
+.hud-titles{min-width:0;flex:1}
+.fighter-name{font:800 21px/1 var(--display);letter-spacing:.1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fighter-sub{font-size:9px;letter-spacing:.18em;color:#aab6ce;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.guard-tag{
+  font:700 8px var(--display);letter-spacing:.14em;padding:3px 6px;border:1px solid rgba(190,235,255,.5);
+  color:#dff6ff;background:rgba(92,184,236,.16);opacity:0;transform:translateY(-3px);transition:.15s;border-radius:2px;
+}
+.hud.guarding .guard-tag{opacity:1;transform:none}
+.bar{
+  position:relative;height:10px;margin-top:7px;background:rgba(5,8,15,.82);
+  border:1px solid rgba(213,232,255,.28);padding:2px;transform:skewX(-15deg);overflow:hidden;
+}
+.bar>i{display:block;height:100%;width:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--c,#e5b65d) 62%,#241207),var(--c,#e5b65d) 75%,color-mix(in srgb,var(--c,#e5b65d) 55%,#fff));box-shadow:0 0 14px var(--c,#e5b65d);transition:width .12s linear}
+.bar:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 18%,rgba(3,7,14,.4) 18% calc(18% + 1px));pointer-events:none}
+.hud.right .bar>i{margin-left:auto}
+.energy{height:3px;margin-top:4px;background:rgba(255,255,255,.12);overflow:hidden}
+.energy>i{display:block;height:100%;width:0;background:linear-gradient(90deg,color-mix(in srgb,var(--c,#6c9cff) 50%,#0a1424),var(--c,#6c9cff));transition:width .12s linear}
+.hud.right .energy>i{margin-left:auto}
+.hud.charged .energy>i{box-shadow:0 0 10px var(--c);animation:chargePulse 1.2s ease-in-out infinite}
+.hud.low .fighter-name{color:#ffd0c0}
+.hud.low .bar{border-color:rgba(255,140,110,.55)}
+@keyframes chargePulse{50%{opacity:.65}}
+#center-hud{
+  position:absolute;top:7px;left:50%;transform:translateX(-50%);z-index:4;text-align:center;
+  opacity:0;transition:opacity .25s;min-width:76px;padding:3px 12px 6px;
+  background:linear-gradient(180deg,rgba(8,19,35,.86),rgba(8,19,35,.12));
+  border-bottom:1px solid rgba(193,220,246,.16);
+}
+#center-hud.show{opacity:1}
+#timer{font:900 25px/1 var(--display);letter-spacing:.1em;text-shadow:0 2px 15px #000}
+#timer.low{color:#ffb27a;text-shadow:0 0 16px rgba(255,110,50,.55)}
+#round{font-size:9px;letter-spacing:.2em;color:var(--gold)}
+#result{position:absolute;z-index:9;left:50%;top:48%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;visibility:hidden;text-shadow:0 6px 30px #000;opacity:0;transition:opacity .25s,visibility .25s;width:min(92vw,720px)}
+#result.show{opacity:1;visibility:visible;pointer-events:auto}
+#result .actions{pointer-events:none}
+#result.show .actions{pointer-events:auto}
+#result h2{font:900 clamp(44px,8vw,80px)/.9 var(--display);letter-spacing:.12em;margin:0;color:var(--gold)}
+#result p{letter-spacing:.25em;font-size:12px;color:#d5def0}
+
+/* ---------- menus ---------- */
+.panel{
+  position:absolute;z-index:8;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(960px,calc(100vw - 30px));max-height:calc(100dvh - 36px);overflow:auto;
+  background:linear-gradient(145deg,rgba(15,23,40,.95),rgba(6,10,19,.95));
+  border:1px solid rgba(194,211,255,.2);
+  box-shadow:0 30px 100px #000b,inset 0 1px rgba(255,255,255,.06);
+  backdrop-filter:blur(22px);padding:clamp(22px,4vw,46px);
+}
+.hidden{display:none!important}
+.eyebrow{font:700 11px var(--display);letter-spacing:.35em;color:var(--gold);text-transform:uppercase}
+.hero-title{font:900 clamp(42px,7vw,78px)/.84 var(--display);letter-spacing:.02em;margin:14px 0 16px;text-transform:uppercase}
+.hero-title span{color:var(--gold);text-shadow:0 0 35px #d69e4b55}
+.lead{max-width:590px;color:#b3bfd4;font-size:16px;line-height:1.45;margin:0}
+.mode-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:28px}
+.mode{
+  position:relative;min-height:112px;text-align:left;padding:18px;border:1px solid var(--line);
+  background:linear-gradient(145deg,rgba(44,61,91,.38),rgba(9,15,26,.5));transition:.2s;overflow:hidden;
+}
+.mode:before{content:"";position:absolute;right:-30px;top:-40px;width:110px;height:110px;border-radius:50%;background:radial-gradient(circle,rgba(233,199,123,.2),transparent 65%)}
+.mode:hover{border-color:#d8b76e;transform:translateY(-3px);background:rgba(73,82,107,.35)}
+.mode strong{display:block;font:800 22px var(--display);letter-spacing:.1em}
+.mode small{display:block;color:#9daec8;margin-top:7px;font-size:12px;letter-spacing:.08em;line-height:1.35}
+.character-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px;margin:20px 0 6px}
+.character{
+  position:relative;min-height:188px;border:1px solid var(--line);
+  background:linear-gradient(165deg,rgba(255,255,255,.075),rgba(5,9,16,.8));
+  padding:13px 11px 11px;text-align:left;overflow:hidden;transition:.18s;display:flex;flex-direction:column;gap:3px;
+}
+.character:before{content:"";position:absolute;inset:auto -30% -55% 10%;height:140px;background:var(--c);filter:blur(38px);opacity:.22;transition:.2s}
+.character:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--c),#fff 15%)}
+.character.selected{border-color:var(--c);background:linear-gradient(165deg,color-mix(in srgb,var(--c) 16%,rgba(255,255,255,.06)),rgba(5,9,16,.86));box-shadow:inset 0 0 34px color-mix(in srgb,var(--c),transparent 82%),0 0 26px color-mix(in srgb,var(--c),transparent 76%)}
+.character .sigil{width:36px;height:36px;margin-bottom:5px}
+.character .card-name{position:relative;display:block;font:800 17px var(--display);letter-spacing:.09em;line-height:1.05}
+.character .card-title{position:relative;display:block;color:#a2b0c6;font-size:9px;letter-spacing:.12em;text-transform:uppercase;min-height:22px}
+.card-stats{position:relative;display:grid;gap:4px;margin-top:auto;padding-top:8px}
+.card-stat{display:grid;grid-template-columns:26px 1fr;align-items:center;gap:6px;font:700 8px var(--display);letter-spacing:.1em;color:#8f9db5}
+.card-stat i{display:block;height:3px;background:rgba(255,255,255,.12);overflow:hidden}
+.card-stat i b{display:block;height:100%;background:var(--c);box-shadow:0 0 7px color-mix(in srgb,var(--c),transparent 30%)}
+.pick-badge{
+  position:absolute;top:9px;right:9px;font:800 8px var(--display);letter-spacing:.12em;padding:2px 5px;
+  border:1px solid var(--c);color:#fff;background:color-mix(in srgb,var(--c) 34%,#0a101c);opacity:0;transform:translateY(-4px);transition:.15s;
+}
+.character.selected .pick-badge{opacity:1;transform:none}
+.character .pick-badge[data-pick=""]{display:none}
+.selection-hint{font-size:12px;color:#8f9db5;letter-spacing:.06em;line-height:1.5}
+.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:20px}
+.primary{
+  border:1px solid #f0d18b;background:linear-gradient(110deg,#b98c49,#e6c57f 55%,#9e7138);color:#111521;
+  padding:13px 24px;font:900 17px var(--display);letter-spacing:.18em;text-transform:uppercase;
+  box-shadow:0 8px 28px #cda45c33;transition:.2s;
+}
+.primary:hover{filter:brightness(1.13);transform:translateY(-2px)}
+.secondary{border:1px solid var(--line);background:rgba(255,255,255,.05);padding:12px 18px;font:700 14px var(--display);letter-spacing:.16em;text-transform:uppercase}
+.secondary:hover{border-color:rgba(233,199,123,.5)}
+.hint{font-size:12px;color:#8f9db5;letter-spacing:.06em;line-height:1.5}
+.room-row{display:flex;gap:8px;margin-top:16px}
+.room-row input{flex:1;min-width:0;background:#080d18;border:1px solid var(--line);padding:12px;color:white;letter-spacing:.12em;text-transform:uppercase;outline:none}
+.room-row input:focus{border-color:var(--gold)}
+#controls{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);z-index:4;display:flex;gap:14px;align-items:center;opacity:0;transition:opacity .2s;pointer-events:none}
+#controls.show{opacity:1}
+.control{padding:8px 12px;border:1px solid rgba(255,255,255,.16);background:rgba(5,9,17,.7);font-size:11px;letter-spacing:.12em;color:#b8c5dc;white-space:nowrap}
+.control b{color:#fff;font-weight:700}
+#toast{position:absolute;bottom:82px;left:50%;transform:translateX(-50%);z-index:10;color:#fff;background:#0a1222dd;border:1px solid var(--line);padding:8px 14px;font-size:12px;letter-spacing:.12em;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+#debug{position:absolute;left:12px;bottom:12px;z-index:20;padding:7px 9px;background:#050913cc;border:1px solid #8da4ce44;color:#b8d6ff;font:11px/1.5 ui-monospace,monospace;letter-spacing:.04em;display:none;pointer-events:none}
+#debug.show{display:block}
+
+/* ---------- touch controls ---------- */
+#mobile-controls{position:absolute;bottom:12px;left:12px;right:12px;display:none;justify-content:space-between;z-index:6;pointer-events:none}
+#mobile-controls .cluster{display:flex;gap:7px;pointer-events:auto;align-items:end}
+#mobile-controls .cluster.acts{flex-wrap:wrap;justify-content:flex-end;max-width:min(58vw,330px)}
+#mobile-controls .dpad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(2,52px);gap:6px}
+#mobile-controls .dpad button:nth-child(1){grid-column:2;grid-row:1}
+#mobile-controls .dpad button:nth-child(2){grid-column:1;grid-row:2}
+#mobile-controls .dpad button:nth-child(3){grid-column:2;grid-row:2}
+#mobile-controls .dpad button:nth-child(4){grid-column:3;grid-row:2}
+#mobile-controls button{width:52px;height:52px;border-radius:50%;border:1px solid #ffffff44;background:#0a1222bb;backdrop-filter:blur(8px);font:800 12px var(--display);touch-action:none}
+#mobile-controls button:active{background:#b68c4f99}
+
+/* ---------- match layout ---------- */
+body.fight-active #brand,body.fight-active #topmeta,body.fight-active #status{display:none!important}
+body.fight-active #game{background:#101d36}
+body.fight-active #vignette{background:linear-gradient(180deg,rgba(2,8,18,.24),transparent 22%,transparent 80%,rgba(2,8,18,.26));box-shadow:inset 0 0 110px rgba(3,12,27,.22)}
+body.fight-active #topbar{height:38px;padding:6px 14px;justify-content:flex-end}
+body.fight-active #leave-match.show{position:absolute;top:6px;right:14px;padding:6px 10px;font-size:10px;background:rgba(12,24,42,.82)}
+body.fight-active #controls{left:12px;right:12px;bottom:8px;transform:none;width:auto;max-width:none;display:flex;gap:5px;justify-content:center;flex-wrap:wrap;align-content:center}
+body.fight-active .control{padding:4px 8px;border-color:rgba(193,220,246,.15);background:rgba(8,19,35,.62);font-size:9px;letter-spacing:.035em;color:#c4d3e4;white-space:normal;text-align:center}
+body.fight-active .control b{color:#f0f7ff}
+
+@media(max-width:700px){
+  #topbar{padding:14px 16px}
+  #brand{font-size:19px}
+  #topmeta{display:none}
+  .panel{padding:22px 18px}
+  .mode-grid{grid-template-columns:1fr;gap:8px}
+  .mode{min-height:70px}
+  .character-grid{grid-template-columns:repeat(3,1fr);gap:7px}
+  .character{min-height:158px;padding:10px 8px}
+  .hero-title{font-size:clamp(34px,9vw,52px)}
+  .lead{font-size:14px}
+  #status{top:130px;font-size:11px}
+  #controls{display:none!important}
+  #mobile-controls.show{display:flex}
+  body.fight-active .hud{top:43px;width:40vw;padding:7px 8px}
+  body.fight-active .hud.left{left:7px}
+  body.fight-active .hud.right{right:7px}
+  body.fight-active .fighter-name{font-size:15px}
+  body.fight-active .fighter-sub{font-size:8px}
+  body.fight-active .hud .sigil{width:18px;height:18px}
+  body.fight-active .guard-tag{display:none}
+  body.fight-active #leave-match.show{top:4px;right:7px}
+  body.fight-active #controls{display:none!important}
+  body.fight-active #center-hud{top:4px;min-width:52px;padding:2px 6px 4px}
+}
+@media(max-width:430px){
+  .character-grid{grid-template-columns:repeat(2,1fr)}
+  .character{min-height:150px}
+  #mobile-controls{left:8px;right:8px;bottom:8px}
+  #mobile-controls .cluster{gap:3px}
+  #mobile-controls .dpad{grid-template-columns:repeat(3,40px);grid-template-rows:repeat(2,40px);gap:3px}
+  #mobile-controls button{width:40px;height:40px;font-size:10px}
+}
+@media(max-width:360px){
+  #mobile-controls .cluster{gap:2px}
+  #mobile-controls .dpad{grid-template-columns:repeat(3,34px);grid-template-rows:repeat(2,34px);gap:2px}
+  #mobile-controls button{width:34px;height:34px;font-size:9px}
+}
+@media(min-width:701px) and (max-height:700px){
+  .panel{padding:18px 28px}
+  .hero-title{font-size:52px}
+  .character{min-height:150px}
+  .mode{min-height:82px}
+  .character-grid{margin:12px 0 4px}
+}
+@media(pointer:coarse){
+  #mobile-controls.show{display:flex}
+  #controls{display:none!important}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*:before,*:after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+  #grain{display:none}
+}
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="scene" aria-label="3D elemental battle arena"></canvas>
+  <div id="vignette"></div><div id="grain"></div>
+  <header id="topbar">
+    <div id="brand">ELEMENTAL <span>CLASH</span></div>
+    <div id="topmeta">RISE OF THE SIX · SEASON 01</div>
+    <button id="leave-match" class="secondary">EXIT MATCH</button>
+  </header>
+  <div id="status" role="status" aria-live="polite">CHOOSE YOUR ELEMENT</div>
+
+  <section class="hud left" id="hud1" aria-label="Player 1 status">
+    <div class="hud-head">
+      <span class="sigil" id="sigil1" aria-hidden="true"></span>
+      <div class="hud-titles"><div class="fighter-name" id="name1">INFERNO</div><div class="fighter-sub" id="sub1">THE EMBERBORN</div></div>
+      <span class="guard-tag" id="guard1">GUARD</span>
+    </div>
+    <div class="bar"><i id="hp1"></i></div>
+    <div class="energy"><i id="en1"></i></div>
+  </section>
+  <section class="hud right" id="hud2" aria-label="Player 2 status">
+    <div class="hud-head">
+      <span class="sigil" id="sigil2" aria-hidden="true"></span>
+      <div class="hud-titles"><div class="fighter-name" id="name2">FROST</div><div class="fighter-sub" id="sub2">THE GLACIAL</div></div>
+      <span class="guard-tag" id="guard2">GUARD</span>
+    </div>
+    <div class="bar"><i id="hp2"></i></div>
+    <div class="energy"><i id="en2"></i></div>
+  </section>
+  <div id="center-hud"><div id="timer">99</div><div id="round">ROUND 01</div></div>
+
+  <div id="controls">
+    <div class="control">P1 <b>WASD</b> move · <b>SPACE</b> jump · <b>F</b> strike · <b>Q</b> heavy</div>
+    <div class="control"><b>G</b> element · <b>SHIFT</b> dash · <b>H</b> guard · <b>R</b> awaken</div>
+    <div class="control" id="control-p2">P2 <b>ARROWS</b> move · <b>ENTER</b> jump · <b>J</b> strike · <b>O</b> heavy · <b>K</b> element · <b>L</b> dash · <b>I</b> guard · <b>U</b> awaken</div>
+  </div>
+
+  <div id="result" role="dialog" aria-modal="true" aria-labelledby="result-title">
+    <h2 id="result-title">VICTORY</h2><p id="result-sub">THE ARENA REMEMBERS</p>
+    <div class="actions" style="justify-content:center"><button class="primary" id="rematch">REMATCH</button><button class="secondary" id="return-menu">MAIN MENU</button></div>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div><div id="debug" aria-live="off"></div>
+
+  <section class="panel" id="menu">
+    <div class="eyebrow">A NEW AGE OF ELEMENTAL WARRIORS</div>
+    <h1 class="hero-title">COMMAND<br><span>THE ELEMENTS.</span></h1>
+    <p class="lead">Six warriors. Six forces. One arena. Master your element, read your rival, and unleash the power that decides the clash.</p>
+    <div class="mode-grid">
+      <button class="mode" id="local-mode"><strong>LOCAL DUEL</strong><small>Two players · one keyboard · same arena</small></button>
+      <button class="mode" id="online-mode"><strong>ONLINE DUEL</strong><small>Challenge a player with a room code</small></button>
+      <button class="mode" id="training-mode"><strong>TRAINING</strong><small>Learn movement, guard and elemental skills</small></button>
+    </div>
+    <div class="room-row hidden" id="room-row"><input id="room-code" maxlength="18" placeholder="ENTER ROOM CODE" value="clash-arena" aria-label="Room code" /><button class="primary" id="join-online">ENTER ARENA</button></div>
+    <p class="hint" style="margin-top:20px">DESKTOP: FULL KEYBOARD CONTROLS · MOBILE: ON-SCREEN ACTIONS · ONLINE MATCHES REQUIRE TWO PLAYERS IN THE SAME ROOM</p>
+  </section>
+
+  <section class="panel hidden" id="select">
+    <div class="eyebrow" id="select-eyebrow">CHOOSE YOUR WARRIOR</div>
+    <h2 class="hero-title" style="font-size:clamp(34px,6vw,60px)">PICK YOUR <span>ELEMENT.</span></h2>
+    <p class="lead" id="select-lead">Player 1 chooses first. Player 2 chooses next.</p>
+    <div class="character-grid" id="character-grid" role="group" aria-label="Warrior roster"></div>
+    <div class="actions">
+      <button class="primary" id="begin">BEGIN CLASH</button>
+      <button class="secondary" id="back-menu">BACK</button>
+      <span class="selection-hint" id="selection-hint">Each element has a different combat profile.</span>
+    </div>
+  </section>
+
+  <div id="mobile-controls">
+    <div class="cluster dpad"><button data-key="KeyW" aria-label="Move up">▲</button><button data-key="KeyA" aria-label="Move left">◀</button><button data-key="KeyS" aria-label="Move down">▼</button><button data-key="KeyD" aria-label="Move right">▶</button></div>
+    <div class="cluster acts"><button data-key="Space">JUMP</button><button data-key="KeyF">HIT</button><button data-key="KeyQ">HEAVY</button><button data-key="KeyG">SKILL</button><button data-key="ShiftLeft">DASH</button><button data-key="KeyH">GUARD</button><button data-key="KeyR">ULT</button></div>
+  </div>
+  <script type="module" src="/client.js"></script>
+</div>
+</body></html>
