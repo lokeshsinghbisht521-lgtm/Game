@@ -752,6 +752,7 @@ function togglePause() {
 $('#pause-open').onclick=togglePause;
 $('#resume-match').onclick=()=>pauseMenu.close();
 pauseMenu.addEventListener('close',()=>{
+  arenaRenderer?.resetFrameClock();
   if (qualityPending) {arenaRenderer?.setQuality(qualityChoice);qualityPending=false;}
   last=performance.now(); accumulator=0;
   if ((mode==='online'?onlineState?.view:local)?.phase==='fight') ambience(true);

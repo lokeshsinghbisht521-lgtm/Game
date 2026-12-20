@@ -482,7 +482,7 @@ export function createArenaRenderer(canvas) {
     }
   }
 
-  return { render, ready: Promise.resolve(), setQuality(value) {
+  return { render, ready: Promise.resolve(), resetFrameClock() { lastNow = 0; }, setQuality(value) {
     forcedLevel = value === 'auto' ? -1 : Number(value);
     lastNow = qualityTime = qualityFrames = goodWindows = qualityCooldown = probeWindows = probePause = 0;
     if (forcedLevel >= 0) applyQuality(forcedLevel);
