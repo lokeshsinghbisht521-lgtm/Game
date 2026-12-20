@@ -49,7 +49,7 @@ export function createArenaRenderer(canvas) {
   const params = new URLSearchParams(location.search);
   const auraOff = params.get('aura') === 'off';
   const forced = params.get('quality');
-  const forcedLevel = forced === 'auto' || forced === null ? -1 : Math.max(0, Math.min(QUALITY.length - 1, Number(forced) || 0));
+  let forcedLevel = forced === 'auto' || forced === null ? -1 : Math.max(0, Math.min(QUALITY.length - 1, Number(forced) || 0));
   let qualityLevel = forcedLevel >= 0 ? forcedLevel : 0;
   let shadowFrame = 0;
 
@@ -482,7 +482,11 @@ export function createArenaRenderer(canvas) {
     }
   }
 
-  return { render, ready: Promise.resolve() };
+  return { render, ready: Promise.resolve(), setQuality(value) {
+    forcedLevel = value === 'auto' ? -1 : Number(value);
+    lastNow = qualityTime = qualityFrames = goodWindows = qualityCooldown = probeWindows = probePause = 0;
+    if (forcedLevel >= 0) applyQuality(forcedLevel);
+  }};
 }
 
 /* --- environment builders --------------------------------------------- */

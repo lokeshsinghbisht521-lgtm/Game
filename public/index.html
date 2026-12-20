@@ -244,7 +244,18 @@ body.fight-active .control b{color:#f0f7ff}
 }
 </style>
 <link rel="stylesheet" href="/visual.css">
-</head>
+<style>
+#pause-open{display:none;pointer-events:auto}
+body.fight-active #pause-open{display:block;position:fixed;right:104px;bottom:14px;padding:5px 10px;font-size:11px}
+@media(max-width:700px){body.fight-active #pause-open{bottom:auto;top:118px;right:88px}}
+#pause-menu{width:min(350px,90vw);max-height:90vh;overflow:auto;padding:24px;background:#111c2b;color:#edf4ff;border:1px solid #657a96;border-radius:8px}
+#pause-menu::backdrop{background:rgba(5,10,18,.73)}
+#pause-menu h2{margin:0 0 16px;font-family:var(--display)}
+#pause-menu label{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0}
+#pause-menu input[type=range]{width:52%;accent-color:#9bd4ff}
+#pause-menu select{background:#17263b;color:inherit;padding:5px}
+#pause-menu button{width:100%;margin-top:12px}
+</style></head>
 <body>
 <div id="game">
   <canvas id="scene" aria-label="3D elemental battle arena"></canvas>
@@ -252,7 +263,7 @@ body.fight-active .control b{color:#f0f7ff}
   <header id="topbar">
     <div id="brand">ELEMENTAL <span>CLASH</span></div>
     <div id="topmeta">RISE OF THE SIX · SEASON 01</div>
-    <button id="leave-match" class="secondary">EXIT MATCH</button>
+    <button id="pause-open" aria-haspopup="dialog">Pause &middot; P</button><button id="leave-match" class="secondary">EXIT MATCH</button>
   </header>
   <div id="status" role="status" aria-live="polite">CHOOSE YOUR ELEMENT</div>
 
@@ -300,7 +311,7 @@ body.fight-active .control b{color:#f0f7ff}
       <button id="training-mode">Training</button><button id="roster-mode">Characters</button>
       <button id="settings-mode">Settings</button>
     </nav>
-    <dialog id="preferences"><h2>Settings</h2><label><input type="checkbox" id="sound" checked> Sound effects</label><label><input type="checkbox" id="motion"> Reduce camera motion</label><label><input type="checkbox" id="physics" checked> Jolt physics</label><small id="physics-status" role="status"></small><form method="dialog"><button>Back</button></form></dialog>
+    <dialog id="preferences"><h2>Settings</h2><label><input type="checkbox" id="sound" checked> Game audio</label><label><input type="checkbox" id="motion"> Reduce camera motion</label><label><input type="checkbox" id="physics" checked> Jolt physics</label><small id="physics-status" role="status"></small><form method="dialog"><button>Back</button></form></dialog>
     <div class="room-row hidden" id="room-row"><input id="room-code" maxlength="18" placeholder="ENTER ROOM CODE" value="clash-arena" aria-label="Room code" /><button class="primary" id="join-online">ENTER ARENA</button></div>
   </section>
 
@@ -322,6 +333,20 @@ body.fight-active .control b{color:#f0f7ff}
     <div class="cluster dpad"><button data-key="KeyW">SSL</button><button data-key="KeyA">◀</button><button data-key="KeyS">▼</button><button data-key="KeyD">▶</button><button data-key="KeyE">SSR</button></div>
     <div class="cluster acts"><button data-key="Digit1">1</button><button data-key="Digit2">2</button><button data-key="Digit3">3</button><button data-key="Digit4">4</button><button data-key="Space">JUMP</button><button data-key="KeyG">SKILL</button><button data-key="ShiftLeft">DASH</button><button data-key="KeyH">GUARD</button><button data-key="KeyR">ULT</button></div>
   </div>
+  <dialog id="pause-menu" aria-labelledby="pause-title">
+    <h2 id="pause-title">Paused</h2>
+    <p id="pause-online" hidden>The online duel continues.</p>
+    <label>Master volume <input id="mix-master" type="range" min="0" max="100"></label>
+    <label>Mute all audio <input id="mix-muted" type="checkbox"></label>
+    <label>Music / ambience <input id="mix-music" type="range" min="0" max="100"></label>
+    <label>Effects volume <input id="mix-effects" type="range" min="0" max="100"></label>
+    <label>Graphics quality <select id="mix-quality">
+      <option value="auto">Automatic</option><option value="0">High</option><option value="1">High &minus;</option>
+      <option value="2">Balanced</option><option value="3">Balanced &minus;</option>
+      <option value="4">Performance</option><option value="5">Low</option>
+    </select></label>
+    <button id="resume-match" autofocus>Resume</button>
+  </dialog>
   <script type="module" src="/client.js"></script>
 </div>
 </body></html>
