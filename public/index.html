@@ -255,6 +255,16 @@ body.fight-active #pause-open{display:block;position:fixed;right:104px;bottom:14
 #pause-menu input[type=range]{width:52%;accent-color:#9bd4ff}
 #pause-menu select{background:#17263b;color:inherit;padding:5px}
 #pause-menu button{width:100%;margin-top:12px}
+#tutorial-guide{position:fixed;z-index:7;left:50%;bottom:10%;transform:translateX(-50%);width:min(440px,92vw);padding:12px 16px;background:#101b2aee;border:1px solid #74849b;border-radius:6px;text-align:center;color:#edf4ff}
+#tutorial-guide small{color:#ffd991;font-weight:700}
+#tutorial-guide h2{font:700 20px var(--display);margin:3px 0}
+#tutorial-guide p{margin:4px 0 8px}
+#tutorial-guide button{padding:4px 9px}
+#lesson-checklist summary{cursor:pointer;margin:12px 0}
+#lesson-links{padding-left:2em;max-height:28vh;overflow:auto}
+#lesson-links button{margin:1px 0;text-align:left;padding:4px 8px}
+body[data-mode=tutorial].fight-active #controls{display:none}
+@media(max-height:540px),(pointer:coarse){#tutorial-guide{bottom:auto;top:18%;width:min(390px,75vw);padding:6px 10px}#tutorial-guide h2{font-size:16px}}
 </style></head>
 <body>
 <div id="game">
@@ -308,7 +318,7 @@ body.fight-active #pause-open{display:block;position:fixed;right:104px;bottom:14
     <button id="start-prompt">Press any key / tap to start</button>
     <nav aria-label="Main menu">
       <button id="local-mode">Local</button><button id="online-mode">Online</button>
-      <button id="training-mode">Training</button><button id="roster-mode">Characters</button>
+      <button id="tutorial-mode">Tutorial</button><button id="training-mode">Training</button><button id="roster-mode">Characters</button>
       <button id="settings-mode">Settings</button>
     </nav>
     <dialog id="preferences"><h2>Settings</h2><label><input type="checkbox" id="sound" checked> Game audio</label><label><input type="checkbox" id="motion"> Reduce camera motion</label><label><input type="checkbox" id="physics" checked> Jolt physics</label><small id="physics-status" role="status"></small><form method="dialog"><button>Back</button></form></dialog>
@@ -333,6 +343,10 @@ body.fight-active #pause-open{display:block;position:fixed;right:104px;bottom:14
     <div class="cluster dpad"><button data-key="KeyW">SSL</button><button data-key="KeyA">◀</button><button data-key="KeyS">▼</button><button data-key="KeyD">▶</button><button data-key="KeyE">SSR</button></div>
     <div class="cluster acts"><button data-key="Digit1">1</button><button data-key="Digit2">2</button><button data-key="Digit3">3</button><button data-key="Digit4">4</button><button data-key="Space">JUMP</button><button data-key="KeyG">SKILL</button><button data-key="ShiftLeft">DASH</button><button data-key="KeyH">GUARD</button><button data-key="KeyR">ULT</button></div>
   </div>
+  <aside id="tutorial-guide" hidden aria-label="Tutorial lesson">
+    <div aria-live="polite" aria-atomic="true"><small id="lesson-count"></small><h2 id="lesson-name"></h2><p id="lesson-prompt"></p></div>
+    <button id="lesson-skip" type="button">Skip step</button> <button id="lesson-exit" type="button">Back to title</button>
+  </aside>
   <dialog id="pause-menu" aria-labelledby="pause-title">
     <h2 id="pause-title">Paused</h2>
     <p id="pause-online" hidden>The online duel continues.</p>
@@ -345,6 +359,8 @@ body.fight-active #pause-open{display:block;position:fixed;right:104px;bottom:14
       <option value="2">Balanced</option><option value="3">Balanced &minus;</option>
       <option value="4">Performance</option><option value="5">Low</option>
     </select></label>
+    <details id="lesson-checklist" hidden><summary>Tutorial checklist</summary><ol id="lesson-links"></ol></details>
+    <button id="lesson-pause-exit" hidden>Back to title</button>
     <button id="resume-match" autofocus>Resume</button>
   </dialog>
   <script type="module" src="/client.js"></script>
