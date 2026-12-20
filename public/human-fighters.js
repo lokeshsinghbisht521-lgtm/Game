@@ -1,6 +1,7 @@
 import { sculpt, torso, hairMesh } from './fighter-sculpt.js';
 import { batchCostume } from './fighter-batch.js';
 import { attachAura } from './fighter-effects.js';
+import { paletteFor } from './variants.js';
 /* Grab3D CC0 skinned humans. See assets/README.md for provenance. */
 import { mergeGeometries } from './vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as THREE from './vendor/three/three.module.js';
@@ -299,7 +300,7 @@ function aura(color) {
 
 function dress(f) {
   const { bones, element: id, model } = f,
-    c = PALETTE[id];
+    c = f.palette ?? PALETTE[id];
   const female = SPEC[id].gender === 'woman',
     earth = id === 'terra',
     ice = id === 'frost',
@@ -943,10 +944,12 @@ function dress(f) {
   if (earth) piece(body, geo('torso', torso), mat(c.skin));
 }
 
-export function createFighter(element) {
+export function createFighter(element, variant = 0) {
   if (!Object.hasOwn(SPEC, element)) element = 'inferno';
   const spec = SPEC[element];
-  const f = { element, root: new THREE.Group(), bones: {}, fx: [], tails: [], ready: false, fall: 0 };
+  const alt = variant ? 1 : 0;
+  const palette = paletteFor(PALETTE[element], element, alt);
+  const f = { element, variant: alt, palette, root: new THREE.Group(), bones: {}, fx: [], tails: [], ready: false, fall: 0 };
   preload(element).then((asset) => {
     if (!asset || f.disposed) return;
     const model = (f.model = cloneSkinned(asset.scene));
@@ -955,7 +958,7 @@ export function createFighter(element) {
       if (o.isSkinnedMesh) {
         f.skin = o;
         o.geometry = sculpt(o.geometry, element, spec.gender === 'woman');
-        o.material = f.material = suit(o.material, element, PALETTE[element], spec.gender === 'woman');
+        o.material = f.material = suit(o.material, element, palette, spec.gender === 'woman');
         o.frustumCulled = false;
         o.castShadow = true;
       }

@@ -10,7 +10,8 @@ const finish = new T.MeshStandardMaterial({
   metalness: 0.19,
 });
 export function batchCostume(f, skin) {
-  const { model, fx, tails, element } = f;
+  const { model, fx, tails, element, variant } = f;
+  const batchKey = element + (variant ? ':variant' : '');
   model.updateMatrixWorld(true);
   const parts = [];
   const dynamic = new Set([...fx, ...tails]);
@@ -23,7 +24,7 @@ export function batchCostume(f, skin) {
     }
     if (bone) parts.push([o, bone]);
   });
-  let g = batches.get(element);
+  let g = batches.get(batchKey);
   if (!g) {
     const pos = [],
       colors = [],
@@ -83,7 +84,7 @@ export function batchCostume(f, skin) {
       g.setAttribute(name, new T.Float32BufferAttribute(data, name === 'skinWeight' ? 4 : 3));
     g.setAttribute('skinIndex', new T.Uint16BufferAttribute(joints, 4));
     g.setIndex(indices);
-    batches.set(element, g);
+    batches.set(batchKey, g);
   }
   for (const [mesh] of parts) mesh.removeFromParent();
   const costume = new T.SkinnedMesh(g, finish);

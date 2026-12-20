@@ -204,15 +204,15 @@ export function createArenaRenderer(canvas) {
   const characters = [null, null];
   const fighterState = [{ prevFlash: 0, dashTimer: 0, prevLanding: 0 }, { prevFlash: 0, dashTimer: 0, prevLanding: 0 }];
 
-  function setCharacter(slot, element) {
+  function setCharacter(slot, element, variant = 0) {
     const existing = characters[slot];
-    if (existing && existing.element === element) return;
+    if (existing && existing.element === element && existing.variant === (variant ? 1 : 0)) return;
     if (existing) {
       scene.remove(existing.root);
       existing.disposed = true;
       existing.material?.dispose(); // Costume resources are shared across rigs.
     }
-    const c = createFighter(element);
+    const c = createFighter(element, variant);
     characters[slot] = c;
     scene.add(c.root);
   }
@@ -331,7 +331,7 @@ export function createArenaRenderer(canvas) {
     for (let i = 0; i < 2; i++) {
       const f = list[i];
       if (!f) continue;
-      setCharacter(i, f.element);
+      setCharacter(i, f.element, f.variant);
       const c = characters[i];
       if (!c) continue;
       const air = Math.max(0, f.y || 0);
