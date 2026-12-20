@@ -346,16 +346,25 @@ function setLabel(node,text){
 function updateHud(fighters){
   if(!fighters?.length)return;
   const a=fighters[0],b=fighters[1];
+  const player=mode==='online' && b.id===onlineId ? b : a;
+  const moves=$('#move-list');
+  if(moves.dataset.id!==player.element){
+    const prefix={inferno:'Ember',frost:'Glacier',volt:'Arc',terra:'Stone',zephyr:'Gale',umbra:'Shade'}[player.element];
+    moves.dataset.id=player.element;
+    moves.innerHTML=['jab','launcher','bolt','surge'].map((name,i)=>
+      '<div><kbd>'+ 'FQGR'[i] +'</kbd>'+prefix+' '+name+'</div>').join('');
+  }
   for(const [i,f] of [a,b].entries()){
     const el=byId(f.element);
     const hud=$('#hud'+(i+1));
     hud.style.setProperty('--c',el.hex);
     const sigil=$('#sigil'+(i+1));
-    if(sigil && sigil.dataset.element!==el.id){sigil.innerHTML=sigilMarkup(el.id);sigil.dataset.element=el.id;}
+    if(sigil && sigil.dataset.element!==el.id){sigil.innerHTML='<img alt="" src="/assets/portraits/'+el.id+'.webp">';sigil.dataset.element=el.id;}
     setLabel($('#name'+(i+1)),el.name);
     setLabel($('#sub'+(i+1)),f.blockstun?'BLOCK':f.combo>1?f.combo+' HIT COMBO':el.title);
     $('#hp'+(i+1)).style.width=Math.max(0,Math.min(100,f.hp))+'%';
     $('#en'+(i+1)).style.width=Math.max(0,Math.min(100,f.energy||0))+'%';
+    hud.classList.toggle('won',f.id===(mode==='online'?onlineState?.view?.winner:local?.winner));
     hud.classList.toggle('low',(f.hp??100)<=30);
     hud.classList.toggle('guarding',Boolean(f.guard));
     hud.classList.toggle('charged',(f.energy||0)>=100);

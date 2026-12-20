@@ -24,3 +24,5 @@ The local renderer bundles Three.js 0.187.0 under its MIT license at
 The title uses Cinzel by Natanael Gama, distributed locally under the [SIL Open Font License 1.1](fonts/OFL.txt). The star field, galaxies, tree silhouettes and elemental symbols are original procedural artwork.
 
 The courtyard geometry and procedural textures (fir, granite, scarlet, slabs and summit WebP files) are original project artwork. No external stage assets are required.
+
+The six portraits in portraits/ are local renders of the game fighters using the same licensed base meshes and project costumes described above.
