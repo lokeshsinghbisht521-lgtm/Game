@@ -3,6 +3,8 @@ import {unlock, settings, saveSetting, ambience} from './fight-audio.js';
 import {resetFightSound, soundFrame} from './fight-feedback.js';
 import {colliders,loadStagePhysics} from './stage-physics.js';
 import {setup, applyAction} from './combat.js';
+import {loadProfile, saveProfile, recordMatch, hasVariant, mostUsed} from './profile.js';
+import {VARIANTS} from './variants.js';
 /* ELEMENTAL CLASH — native WebGL2 renderer + local and room-based combat. */
 const $ = (s) => document.querySelector(s);
 const canvas = $('#scene');
@@ -16,6 +18,9 @@ const ELEMENTS = [
 ];
 const byId = (id) => ELEMENTS.find(e=>e.id===id)||ELEMENTS[0];
 let mode='menu', selected=[0,1], picker=0, local=null, online=null, onlineState=null, previousOnlineView=null, onlineSnapshotAt=0, onlineId=null, room='clash-arena', last=0, accumulator=0, frame=0, cameraYaw=0, shake=0, toastTimer=0, fpsTime=0, fpsFrames=0, reconnectTimer=null, reconnectAttempts=0, manualDisconnect=false;
+// Arcade state is session-local. The record and unlocks live in localStorage.
+let variants=[0,0], arcadeRun=null, arcadeOutcome=null, profile=loadProfile();
+const arcadeOrder=(player)=>ELEMENTS.map((_,i)=>i).filter(i=>i!==player);
 const debugMode=new URLSearchParams(location.search).get('debug')==='1';if(debugMode)$('#debug').classList.add('show');
 const keys=new Set(), pressed=new Set(), pointerKeys=new Set();
 let reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -126,7 +131,7 @@ function drawArena(t){
     draw('sphere',compose(x,y,z,.045,.09,.045),col,col.map(v=>v*.8));
   }
 }
-function drawFighter(f,index,t){const el=byId(f.element),c=el.color,a=el.accent;const stride=Math.min(1,Math.hypot(f.vx??0,f.vz??0)/6);const gait=Math.sin(t*10+index*Math.PI)*.3*stride;const bob=Math.sin(t*7+index)*(.025+.035*stride);const attackProgress=1-Math.min(1,(f.attackPose??0)/7);const attackSwing=(f.attackPose??0)>0?Math.sin(attackProgress*Math.PI)*.72:0;const x=f.x??(index?3.4:-3.4),z=f.z??0;const facing=index===0?Math.PI/3:-Math.PI/3;const hurt=(f.flash??0)>0;const main=hurt?[1,.82,.78]:f.awaken>0?c.map(v=>Math.min(1,v*1.18)):c;const glow=f.awaken>0?c.map(v=>Math.min(1,v*.95+.12)):c.map(v=>v*.5);const base=mul(mul(trans(x,.02+bob,z),rotY(facing)),compose(0,0,0,1.34,1.34,1.34));
+function drawFighter(f,index,t){const el=byId(f.element),vv=f.variant?VARIANTS[f.element]:null,c=vv?vv.rgb:el.color,a=vv?vv.rgb.map(v=>Math.min(1,v+.2)):el.accent;const stride=Math.min(1,Math.hypot(f.vx??0,f.vz??0)/6);const gait=Math.sin(t*10+index*Math.PI)*.3*stride;const bob=Math.sin(t*7+index)*(.025+.035*stride);const attackProgress=1-Math.min(1,(f.attackPose??0)/7);const attackSwing=(f.attackPose??0)>0?Math.sin(attackProgress*Math.PI)*.72:0;const x=f.x??(index?3.4:-3.4),z=f.z??0;const facing=index===0?Math.PI/3:-Math.PI/3;const hurt=(f.flash??0)>0;const main=hurt?[1,.82,.78]:f.awaken>0?c.map(v=>Math.min(1,v*1.18)):c;const glow=f.awaken>0?c.map(v=>Math.min(1,v*.95+.12)):c.map(v=>v*.5);const base=mul(mul(trans(x,.02+bob,z),rotY(facing)),compose(0,0,0,1.34,1.34,1.34));
   const part=(name,px,py,pz,sx,sy,sz,ry=0,rx=0,col=main,em=glow)=>draw(name,mul(base,compose(px,py,pz,sx,sy,sz,ry,rx)),col,em,true);
   // Ground contact, boots and articulated legs.
   part('sphere',0,.08,0,.72,.09,.55,0,0,[.025,.035,.055],[0,0,0]);
@@ -259,15 +264,89 @@ function practiceState(training=false) {
   return { ...state, training };
 }
 
-function trainingInput(state) {
+// The ladder is five fights against the other five warriors, in roster order.
+function arcadeState(step) {
+  const foe = arcadeOrder(selected[0])[step] ?? 0;
+  let state = setup(['p1', 'p2']);
+  state = applyAction(state, 'p1', { type: 'select', element: ELEMENTS[selected[0]].id });
+  state = applyAction(state, 'p2', { type: 'select', element: ELEMENTS[foe].id });
+  return state;
+}
+function newArcade() {
+  resetFightSound();
+  previousTick = -1;
+  physical = null;
+  lastImpact = -1;
+  accumulator = 0;
+  pressed.clear();
+  arcadeOutcome = null;
+  return arcadeState(arcadeRun?.step ?? 0);
+}
+function arcadeProgressText() {
+  if (!arcadeRun) return '';
+  const foe = ELEMENTS[arcadeOrder(selected[0])[arcadeRun.step]];
+  return 'FIGHT ' + (arcadeRun.step + 1) + ' OF 5 · vs ' + foe.name;
+}
+function showArcadeProgress() {
+  const node = $('#arcade-progress');
+  if (!arcadeRun) {
+    node.hidden = true;
+    node.textContent = '';
+    return;
+  }
+  node.hidden = false;
+  node.textContent = 'ARCADE · ' + arcadeProgressText();
+}
+function arcadeResult() {
+  local.over = true;
+  ambience(false);
+  const order = arcadeOrder(selected[0]);
+  const won = local.winner === 'p1';
+  const cleared = won && arcadeRun.step >= order.length - 1;
+  const fighter = ELEMENTS[selected[0]].id;
+  profile = recordMatch(profile, { fighter, won, clearedLadder: cleared });
+  saveProfile(profile);
+  arcadeOutcome = won ? 'win' : 'loss';
+  const title = $('#result-title'), sub = $('#result-sub'), rematch = $('#rematch'), back = $('#return-menu');
+  if (cleared) {
+    title.textContent = 'LADDER CLEARED';
+    sub.textContent = ELEMENTS[selected[0]].name + ' VARIANT UNLOCKED · ' + VARIANTS[fighter].name;
+    rematch.textContent = 'PLAY AGAIN';
+    back.textContent = 'MAIN MENU';
+  } else if (won) {
+    title.textContent = 'FIGHT ' + (arcadeRun.step + 1) + ' WON';
+    sub.textContent = 'NEXT: ' + ELEMENTS[order[arcadeRun.step + 1]].name;
+    rematch.textContent = 'NEXT FIGHT';
+    back.textContent = 'EXIT LADDER';
+  } else {
+    title.textContent = 'DEFEAT';
+    sub.textContent = 'FIGHT ' + (arcadeRun.step + 1) + ' OF 5 · CONTINUE?';
+    rematch.textContent = 'CONTINUE';
+    back.textContent = 'GIVE UP';
+  }
+  $('#result').classList.add('show');
+  showArcadeProgress();
+}
+function arcadeContinue() {
+  const last = arcadeOrder(selected[0]).length - 1;
+  if (arcadeOutcome === 'win') arcadeRun.step = arcadeRun.step >= last ? 0 : arcadeRun.step + 1;
+  local = newArcade();
+  $('#result').classList.remove('show');
+  ambience(true);
+  showArcadeProgress();
+  $('#status').textContent = 'ARCADE LADDER · ' + arcadeProgressText();
+}
+
+function trainingInput(state, level) {
   const [enemy, bot] = state.fighters;
   const dx = enemy.x - bot.x,
     dz = enemy.z - bot.z,
     d = Math.hypot(dx, dz) || 1;
-  const difficulty = $('#difficulty').value;
+  const difficulty = level === undefined ? $('#difficulty').value : level >= 3 ? 'hard' : 'normal';
   if (difficulty === 'dummy') return {};
   const frame = state.tick * 3 + (state.subTick || 0);
-  const pace = difficulty === 'hard' ? 50 : 90;
+  // Arcade passes a numeric level; training keeps its original pace exactly.
+  const pace = level === undefined ? (difficulty === 'hard' ? 50 : 90) : Math.max(44, 104 - level * 14);
   const cycle = Math.floor(frame / pace),
     t = frame % pace;
   const plan = cycle % 10;
@@ -305,6 +384,7 @@ function localStep() {
     let input;
     if (i===0) playerInput=input=keyControl(controls[0],0);
     else if (mode==='tutorial') input=tutorialDummy();
+    else if (mode==='arcade') input=trainingInput(local,arcadeRun.step);
     else input=local.training ? trainingInput(local) : keyControl(controls[1],1);
     local = applyAction(local, local.fighters[i].id, { type: 'input', input });
   }
@@ -312,6 +392,7 @@ function localStep() {
   local = applyAction(local, '__server__', { type: 'tick', frames: 1 });
   soundFrame(local);
   if (mode==='tutorial') { observeLesson(playerInput,before);return; }
+  if (mode==='arcade') {if (local.phase === 'over') arcadeResult();return;}
   if (local.phase === 'over') {
     ambience(false);
     local.over = true;
@@ -350,20 +431,44 @@ const ELEMENT_SIGILS={
 const sigilMarkup=(id)=>'<svg viewBox="0 0 48 48" aria-hidden="true">'+(ELEMENT_SIGILS[id]||ELEMENT_SIGILS.inferno)+'</svg>';
 const statBar=(label,ratio,hex)=>'<span class="card-stat">'+label+'<i><b style="width:'+Math.round(Math.max(8,Math.min(100,ratio*100)))+'%;background:'+hex+'"></b></i></span>';
 
+const variantText=(i)=>{
+  const el=ELEMENTS[selected[i]];
+  if(!hasVariant(profile,el.id))return ' · VARIANT LOCKED';
+  return variants[i]?' · VARIANT '+VARIANTS[el.id].name:' · VARIANT READY · V';
+};
 function refreshCharacterCards(){
+  for(let i=0;i<2;i++) if(variants[i]&&!hasVariant(profile,ELEMENTS[selected[i]].id)) variants[i]=0;
   document.querySelectorAll('#character-grid .character').forEach((card,i)=>{
     const p1=selected[0]===i,p2=(mode==='local'&&selected[1]===i);
     const badge=card.querySelector('.pick-badge');
     if(badge)badge.textContent=p1&&p2?'P1 · P2':p1?'P1':p2?'P2':'';
     card.classList.toggle('selected',p1||p2);
     card.setAttribute('aria-pressed',p1||p2?'true':'false');
+    const el=ELEMENTS[i],unlocked=hasVariant(profile,el.id);
+    const armed=unlocked&&variants[picker]===1&&selected[picker]===i;
+    card.classList.toggle('variant-on',armed);
+    card.classList.toggle('variant-locked',!unlocked);
+    if(armed)card.style.setProperty('--v',VARIANTS[el.id].hex);else card.style.removeProperty('--v');
+    const tag=card.querySelector('.variant-tag');
+    if(tag)tag.textContent=unlocked?(armed?'VARIANT ON':VARIANTS[el.id].name):'VARIANT LOCKED';
   });
   if(mode==='local'){
     const a=ELEMENTS[selected[0]].name,b=ELEMENTS[selected[1]].name;
     $('#selection-hint').textContent='P1 '+a+' · P2 '+b+' — '+ELEMENTS[selected[0]].style+' vs '+ELEMENTS[selected[1]].style;
   }else{
-    $('#selection-hint').textContent=ELEMENTS[selected[0]].name+' — '+ELEMENTS[selected[0]].style;
+    $('#selection-hint').textContent=ELEMENTS[selected[0]].name+' — '+ELEMENTS[selected[0]].style+variantText(0);
   }
+  showArcadeProgress();
+}
+function toggleVariant(){
+  const el=ELEMENTS[selected[picker]];
+  if(!hasVariant(profile,el.id)){
+    showToast('CLEAR THE ARCADE LADDER WITH '+el.name+' TO UNLOCK ITS VARIANT');
+    return;
+  }
+  variants[picker]=variants[picker]?0:1;
+  refreshCharacterCards();
+  showToast(variants[picker]?VARIANTS[el.id].name+' VARIANT ON':'DEFAULT COLOURS');
 }
 
 function selectWarrior(index){
@@ -395,8 +500,8 @@ function openSelect(nextMode){
   picker=0;
   $('#menu').classList.add('hidden');
   $('#select').classList.remove('hidden');
-  $('#select-lead').textContent=nextMode==='local'?'Player 1 chooses first. Player 2 chooses next.':nextMode==='training'?'Choose your warrior. The training rival will adapt to your movement.':'Choose your warrior before entering the online arena.';
-  $('#select-eyebrow').textContent=nextMode==='online'?'ONLINE ARENA · YOUR WARRIOR':'CHOOSE YOUR WARRIOR';
+  $('#select-lead').textContent=nextMode==='local'?'Player 1 chooses first. Player 2 chooses next.':nextMode==='arcade'?'Choose your warrior. Five CPU fights follow, each a little stronger.':nextMode==='training'?'Choose your warrior. The training rival will adapt to your movement.':'Choose your warrior before entering the online arena.';
+  $('#select-eyebrow').textContent=nextMode==='online'?'ONLINE ARENA · YOUR WARRIOR':nextMode==='arcade'?'ARCADE LADDER · FIGHT 1 OF 5':'CHOOSE YOUR WARRIOR';
   if(mode==='tutorial')$('#select-lead').textContent='Choose a fighter for your guided lessons.';
   if(mode==='roster')$('#select-lead').textContent='Choose a fighter to inspect their strengths.';
   const grid=$('#character-grid');
@@ -407,7 +512,7 @@ function openSelect(nextMode){
     b.style.setProperty('--c',e.hex);
     b.setAttribute('aria-label',e.name+', '+e.style);
     b.innerHTML='<img src="/assets/portraits/'+e.id+'.webp" alt=""><span class="sigil">'+sigilMarkup(e.id)+'</span><span class="pick-badge"></span>'+
-      '<b class="card-name">'+e.name+'</b><span class="card-title">'+['Fire','Ice','Lightning','Earth','Wind','Shadow'][i]+'</span>'+
+      '<b class="card-name">'+e.name+'</b><span class="card-title">'+['Fire','Ice','Lightning','Earth','Wind','Shadow'][i]+'</span><span class="variant-tag"></span>'+
       '<span class="card-stats">'+statBar('PWR',e.damage/14,e.hex)+statBar('SPD',e.speed/5.8,e.hex)+statBar('GRD',e.armor/5+.12,e.hex)+'</span>';
     b.addEventListener('click',()=>selectWarrior(i));
     grid.append(b);
@@ -418,10 +523,10 @@ function openSelect(nextMode){
   if(first)first.focus({preventScroll:true});
 }
 
-function startGame(){if(mode==='online'){connectOnline();return;}local=newLocal(mode==='training');if(mode==='tutorial')startTutorial();onlineState=null;$('#select').classList.add('hidden');$('#menu').classList.add('hidden');enterFight();}
+function startGame(){if(mode==='online'){connectOnline();return;}if(mode==='arcade'){arcadeRun={step:0};local=newArcade();$('#select').classList.add('hidden');$('#menu').classList.add('hidden');enterFight();showArcadeProgress();return;}local=newLocal(mode==='training');if(mode==='tutorial')startTutorial();onlineState=null;$('#select').classList.add('hidden');$('#menu').classList.add('hidden');enterFight();}
 function enterWaiting(){document.body.classList.remove('fight-active');['#hud1','#hud2','#center-hud','#controls','#mobile-controls'].forEach(id=>$(id).classList.remove('show'));$('#leave-match').classList.add('show');}
 function enterFight(){ambience(!pauseMenu.open && (mode!=='online' || onlineState?.view?.phase==='fight'));document.body.dataset.mode=mode;
-if(!['training','tutorial','online'].includes(mode))mode='local';if(!document.body.classList.contains('fight-active'))expandList(mode==='training');document.body.classList.add('fight-active');$('#hud1').classList.add('show');$('#hud2').classList.add('show');$('#center-hud').classList.add('show');$('#controls').classList.add('show');$('#mobile-controls').classList.add('show');$('#leave-match').classList.add('show');$('#control-p2').classList.toggle('hidden',mode!=='local');$('#status').textContent=mode==='online'?'ONLINE DUEL · ROOM '+room.toUpperCase():mode==='training'?'TRAINING MODE · PRACTICE YOUR ELEMENT':'LOCAL DUEL · TWO WARRIORS';$('#result').classList.remove('show');}
+if(!['training','tutorial','online','arcade'].includes(mode))mode='local';$('#rematch').textContent='REMATCH';$('#return-menu').textContent='MAIN MENU';if(!document.body.classList.contains('fight-active'))expandList(mode==='training');document.body.classList.add('fight-active');$('#hud1').classList.add('show');$('#hud2').classList.add('show');$('#center-hud').classList.add('show');$('#controls').classList.add('show');$('#mobile-controls').classList.add('show');$('#leave-match').classList.add('show');$('#control-p2').classList.toggle('hidden',mode!=='local');$('#status').textContent=mode==='online'?'ONLINE DUEL · ROOM '+room.toUpperCase():mode==='arcade'?'ARCADE LADDER · '+arcadeProgressText():mode==='training'?'TRAINING MODE · PRACTICE YOUR ELEMENT':'LOCAL DUEL · TWO WARRIORS';$('#result').classList.remove('show');}
 function playerIdentity(){let id=sessionStorage.getItem('ec:player');if(!id){id='warrior-'+Math.random().toString(36).slice(2,11);sessionStorage.setItem('ec:player',id);}return id;}
 function connectOnline(){resetFightSound();lastImpact=-1;window.ecSelectedSent=false;manualDisconnect=false;onlineState=null;previousOnlineView=null;lastOnlineInputSignature='';onlineInputSuspended=false;room=($('#room-code').value||room||'clash-arena').trim().toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18)||'clash-arena';onlineId??=playerIdentity();$('#select').classList.add('hidden');$('#status').textContent=reconnectAttempts?'RECONNECTING TO ARENA…':'CONNECTING TO ARENA…';const proto=location.protocol==='https:'?'wss:':'ws:';const ws=new WebSocket(`${proto}//${location.host}/ws/${encodeURIComponent(room)}`);online=ws;ws.addEventListener('open',()=>{reconnectAttempts=0;clearTimeout(reconnectTimer);ws.send(JSON.stringify({type:'join',playerId:onlineId}));$('#status').textContent='CONNECTED · WAITING FOR OPPONENT';});ws.addEventListener('message',(ev)=>{let msg;try{msg=JSON.parse(ev.data);}catch{return;}if(msg.type==='state'){previousOnlineView=onlineState?.view??msg.view;onlineState=msg;onlineSnapshotAt=performance.now();if(msg.status==='playing'||msg.status==='over'){if(previousOnlineView?.tick>msg.view.tick)lastImpact=-1;soundFrame(msg.view,pauseMenu.open);const mine=msg.view?.fighters?.find(f=>f.id===onlineId);if(!window.ecSelectedSent && msg.status==='playing' && msg.view?.tick<=240 && mine?.element!==ELEMENTS[selected[0]].id){ws.send(JSON.stringify({type:'action',action:{type:'select',element:ELEMENTS[selected[0]].id}}));window.ecSelectedSent=true;}else if(msg.view?.tick>240||mine?.element===ELEMENTS[selected[0]].id){window.ecSelectedSent=true;}enterFight();$('#status').textContent=msg.connectedPlayers<2?'WAITING FOR OPPONENT…':'ONLINE DUEL · ROOM '+room.toUpperCase();if(msg.status==='over'||msg.view?.phase==='over'){ambience(false);const winner=msg.view?.winner;$('#result-title').textContent=msg.view?.draw?'DRAW':winner===onlineId?'VICTORY':'DEFEAT';$('#result-sub').textContent='THE ARENA REMEMBERS';$('#result').classList.add('show');}}else if(msg.status==='waiting'){enterWaiting();$('#status').textContent='WAITING FOR A SECOND WARRIOR · SHARE ROOM: '+room.toUpperCase();}}else if(msg.type==='error')showToast(msg.error.toUpperCase());});ws.addEventListener('close',()=>{if(online!==ws)return;online=null;if(mode==='online'&&!manualDisconnect){reconnectAttempts++;const wait=Math.min(6000,800*2**Math.min(reconnectAttempts-1,3));$('#status').textContent=`CONNECTION LOST · RECONNECTING IN ${Math.ceil(wait/1000)}S`;reconnectTimer=setTimeout(connectOnline,wait);}});}
 
@@ -464,8 +569,8 @@ function sendOnlineNeutral() {
   online.send(JSON.stringify({ type: 'action', action: { type: 'input', input } }));
   lastOnlineInputSignature = signature;
 }
-$('#leave-match').addEventListener('click',()=>$('#return-menu').click());$('#rematch').addEventListener('click',()=>{if(mode==='online'&&online?.readyState===WebSocket.OPEN){online.send(JSON.stringify({type:'reset'}));$('#result').classList.remove('show');}else{ambience(true);local=newLocal(mode==='training');$('#result').classList.remove('show');}});$('#return-menu').addEventListener('click',()=>{if(mode==='tutorial')hideTutorial();ambience(false);manualDisconnect=true;clearTimeout(reconnectTimer);if(online){if(online.readyState===WebSocket.OPEN)online.send(JSON.stringify({type:'leave'}));online.close();online=null;}onlineState=null;local=null;mode='menu';$('#result').classList.remove('show');$('#hud1').classList.remove('show');$('#hud2').classList.remove('show');$('#center-hud').classList.remove('show');$('#controls').classList.remove('show');$('#mobile-controls').classList.remove('show');$('#leave-match').classList.remove('show');document.body.classList.remove('fight-active');$('#menu').classList.remove('hidden');$('#status').textContent='CHOOSE YOUR ELEMENT';window.ecSelectedSent=false;});
-$('#local-mode').addEventListener('click',()=>openSelect('local'));$('#training-mode').addEventListener('click',()=>openSelect('training'));$('#online-mode').addEventListener('click',()=>{$('#room-row').classList.toggle('hidden');});$('#join-online').addEventListener('click',()=>openSelect('online'));$('#begin').addEventListener('click',startGame);$('#back-menu').addEventListener('click',()=>{$('#select').classList.add('hidden');$('#menu').classList.remove('hidden');mode='menu';});
+$('#leave-match').addEventListener('click',()=>$('#return-menu').click());$('#rematch').addEventListener('click',()=>{if(mode==='online'&&online?.readyState===WebSocket.OPEN){online.send(JSON.stringify({type:'reset'}));$('#result').classList.remove('show');}else if(mode==='arcade'){arcadeContinue();}else{ambience(true);local=newLocal(mode==='training');$('#result').classList.remove('show');}});$('#return-menu').addEventListener('click',()=>{if(mode==='tutorial')hideTutorial();ambience(false);manualDisconnect=true;clearTimeout(reconnectTimer);if(online){if(online.readyState===WebSocket.OPEN)online.send(JSON.stringify({type:'leave'}));online.close();online=null;}onlineState=null;local=null;mode='menu';$('#result').classList.remove('show');$('#hud1').classList.remove('show');$('#hud2').classList.remove('show');$('#center-hud').classList.remove('show');$('#controls').classList.remove('show');$('#mobile-controls').classList.remove('show');$('#leave-match').classList.remove('show');document.body.classList.remove('fight-active');$('#menu').classList.remove('hidden');$('#status').textContent='CHOOSE YOUR ELEMENT';arcadeRun=null;arcadeOutcome=null;showArcadeProgress();$('#stats').classList.add('hidden');window.ecSelectedSent=false;});
+$('#arcade-mode').addEventListener('click',()=>openSelect('arcade'));$('#local-mode').addEventListener('click',()=>openSelect('local'));$('#variant-toggle').addEventListener('click',toggleVariant);$('#training-mode').addEventListener('click',()=>openSelect('training'));$('#online-mode').addEventListener('click',()=>{$('#room-row').classList.toggle('hidden');});$('#join-online').addEventListener('click',()=>openSelect('online'));$('#begin').addEventListener('click',startGame);$('#back-menu').addEventListener('click',()=>{$('#select').classList.add('hidden');$('#menu').classList.remove('hidden');mode='menu';});
 window.addEventListener('keydown',e=>{if(pauseMenu.open)return;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();if(e.code==='Enter'&&document.body.classList.contains('fight-active'))e.preventDefault();if(!keys.has(e.code))pressed.add(e.code);keys.add(e.code);if(mode==='online')sendOnlineInput();});window.addEventListener('keyup',e=>{keys.delete(e.code);if(mode==='online')pressed.delete(e.code);if(mode==='online')sendOnlineInput();});window.addEventListener('blur',()=>{keys.clear();pressed.clear();pointerKeys.clear();if(mode==='online'){onlineInputSuspended=true;sendOnlineNeutral();}});window.addEventListener('focus',()=>{if(mode==='online'){onlineInputSuspended=false;lastOnlineInputSignature='';sendOnlineInput();}});document.addEventListener('visibilitychange',()=>{if(document.hidden){if(mode==='online'){onlineInputSuspended=true;sendOnlineNeutral();}}else if(mode==='online'){onlineInputSuspended=false;lastOnlineInputSignature='';sendOnlineInput();}});document.querySelectorAll('#mobile-controls button').forEach(b=>{const k=b.dataset.key;const down=e=>{e.preventDefault();pointerKeys.add(k);keys.add(k);pressed.add(k);if(mode==='online')sendOnlineInput();};const up=e=>{e.preventDefault();pointerKeys.delete(k);keys.delete(k);if(mode==='online')pressed.delete(k);if(mode==='online')sendOnlineInput();};b.addEventListener('pointerdown',e=>{down(e);});b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);b.addEventListener('pointerleave',up);});
 setInterval(sendOnlineInput,50);setInterval(()=>{if(online?.readyState===WebSocket.OPEN)online.send('__ping');},30000);
 function interpolatedOnlineView(now){const current=onlineState?.view;if(!current)return null;const previous=previousOnlineView;if(!previous?.fighters?.length||current.fighters.some(f=>f.frozen))return current;const alpha=Math.max(0,Math.min(1,(now-onlineSnapshotAt)/50));const fighters=current.fighters.map(f=>{const p=previous.fighters.find(x=>x.id===f.id);return p?{...f,x:p.x+(f.x-p.x)*alpha,z:p.z+(f.z-p.z)*alpha,y:Math.max(0,(p.y??0)+((f.y??0)-(p.y??0))*alpha)}:f;});const elapsed=Math.max(0,Math.min(.05,(now-onlineSnapshotAt)/1000));const projectiles=(current.projectiles??[]).map(p=>({...p,x:p.x+p.vx*elapsed,z:p.z+p.vz*elapsed}));return {...current,fighters,projectiles};}
@@ -604,9 +709,10 @@ function stepStage(view) {
   }
 }
 function drawMatch(view, now, dt) {
-  const fighters = physical
+  const base = physical
     ? view.fighters.map((f, i) => ({ ...f, x: physical.fighters[i].x, z: physical.fighters[i].z }))
     : colliders(view.fighters);
+  const fighters = base.map((f, i) => ({ ...f, variant: variants[i] ? 1 : 0 }));
   renderScene(now / 1000, fighters, view.projectiles, view.effects, dt, physical?.props);
 }
 document.addEventListener('visibilitychange', () => {
@@ -620,7 +726,8 @@ function animate(now) {
   if (
     document.hidden || pauseMenu.open ||
     !$('#menu').classList.contains('hidden') ||
-    !$('#select').classList.contains('hidden')
+    !$('#select').classList.contains('hidden') ||
+    !$('#stats').classList.contains('hidden')
   ) {
     if (!document.hidden) {
       physical = null;
@@ -630,7 +737,7 @@ function animate(now) {
     return;
   }
   if (mode === 'online' && !onlineInputSuspended) sendOnlineInput();
-  if (mode === 'local' || mode === 'training' || mode === 'tutorial') {
+  if (mode === 'local' || mode === 'training' || mode === 'tutorial' || mode === 'arcade') {
     accumulator += dt;
     while (accumulator >= 1 / 60) {
       localStep();
@@ -655,8 +762,8 @@ function animate(now) {
   } else {
     accumulator = 0;
     const preview = [
-      { element: ELEMENTS[selected[0]].id, x: -3.4, z: 0, hp: 100, energy: 0 },
-      { element: ELEMENTS[selected[1]].id, x: 3.4, z: 0, hp: 100, energy: 0 },
+      { element: ELEMENTS[selected[0]].id, variant: variants[0] ? 1 : 0, x: -3.4, z: 0, hp: 100, energy: 0 },
+      { element: ELEMENTS[selected[1]].id, variant: variants[1] ? 1 : 0, x: 3.4, z: 0, hp: 100, energy: 0 },
     ];
     renderScene(now / 1000, preview, [], [], dt);
   }
@@ -874,3 +981,28 @@ $('#tutorial-mode').onclick=()=>openSelect('tutorial');
 $('#lesson-skip').onclick=()=>{if (cursor<lessons.length) loadLesson(cursor+1);};
 $('#lesson-exit').onclick=()=>$('#return-menu').click();
 $('#lesson-pause-exit').onclick=()=>{pauseMenu.close();$('#return-menu').click();};
+
+// ---------- Saved record ----------
+function openStats(){
+  $('#menu').classList.add('hidden');
+  $('#select').classList.add('hidden');
+  $('#stats').classList.remove('hidden');
+  renderStats();
+}
+function renderStats(){
+  const p=profile, used=mostUsed(p), rate=p.matches?Math.round(p.wins*100/p.matches):0;
+  $('#stats-grid').innerHTML=[['MATCHES',p.matches],['WINS',p.wins],['LOSSES',p.losses],['WIN RATE',rate+'%'],['BEST STREAK',p.bestStreak],['MOST USED',used?byId(used).name:'—']]
+    .map(([k,v])=>'<div><span>'+k+'</span><strong>'+v+'</strong></div>').join('');
+  $('#stats-fighters').innerHTML=ELEMENTS.map((e,i)=>{
+    const wins=p.winsByFighter?.[e.id]??0;
+    const unlock=hasVariant(p,e.id)?VARIANTS[e.id].name+' VARIANT':'VARIANT LOCKED';
+    return '<div class="stats-row" style="--c:'+e.hex+'"><b>'+e.name+'</b><span>'+wins+' WINS</span><span>'+unlock+'</span></div>';
+  }).join('');
+}
+$('#stats-mode').onclick=openStats;
+$('#stats-back').onclick=()=>{$('#stats').classList.add('hidden');$('#menu').classList.remove('hidden');};
+window.addEventListener('keydown',e=>{
+  if(e.code!=='KeyV'||e.repeat||pauseMenu.open)return;
+  if($('#select').classList.contains('hidden'))return;
+  e.preventDefault();toggleVariant();
+});

@@ -1,5 +1,11 @@
 # ELEMENTAL CLASH • command guide
 
+## Arcade, record and variants
+
+- **Arcade**: fight the other five warriors in a row. One round each and the CPU gets a little faster and reads guards from fight 4. A loss shows a continue screen: **CONTINUE** retries that fight, **GIVE UP** returns to the title. Progress shows as `FIGHT 2 OF 5` on the arcade select screen, in the fight status line and on the result card.
+- **Record**: wins, losses, matches, best arcade streak, most used fighter and wins per fighter are saved in the browser under `ec:profile:v1`. The title **Record** button opens the stats screen.
+- **Variant**: one colour and trim swap per fighter. Clear all five arcade fights with that fighter to unlock it. On the select screen press **V** or use the **VARIANT · V** button to switch colour and trim. Locked variants show `VARIANT LOCKED`.
+
 Local P1, online and training share the first layout. On touch, use the numbered buttons and the direction pad. M or the Moves button opens the command card. Training opens it automatically.
 
 | Action | P1 | Local P2 |

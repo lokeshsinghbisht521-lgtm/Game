@@ -264,6 +264,21 @@ body.fight-active #pause-open{display:block;position:fixed;right:104px;bottom:14
 #lesson-links{padding-left:2em;max-height:28vh;overflow:auto}
 #lesson-links button{margin:1px 0;text-align:left;padding:4px 8px}
 body[data-mode=tutorial].fight-active #controls{display:none}
+#arcade-progress{position:absolute;left:50%;bottom:11.5%;transform:translateX(-50%);font:700 clamp(10px,1.7dvh,15px) Cinzel,serif;letter-spacing:.16em;color:#ffe9b3;text-shadow:0 1px 6px #000,0 0 14px #ffc35780}
+.variant-tag{position:relative;display:block;margin-top:6px;font:800 8px var(--display);letter-spacing:.12em;color:#ffd98c;border:1px solid currentColor;padding:2px 5px;align-self:flex-start;opacity:.85}
+#character-grid .variant-tag{position:absolute;right:4%;bottom:4%;font:900 9px Arial;letter-spacing:.1em;padding:2px 6px;color:#0a1420;background:#c9d6ff;border:0;transform:skewX(12deg)}
+#character-grid .variant-locked .variant-tag{background:#0a1b2c;color:#7f95a8;border:1px solid #55707f}
+#character-grid .variant-on{border-color:var(--v);box-shadow:0 0 18px color-mix(in srgb,var(--v),transparent 40%),inset 0 0 24px color-mix(in srgb,var(--v),transparent 74%)}
+#character-grid .variant-on .variant-tag{background:var(--v);color:#08131c}
+#stats .stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:18px 0}
+#stats .stats-grid div{border:1px solid var(--line);background:rgba(255,255,255,.04);padding:12px 14px;display:grid;gap:4px}
+#stats .stats-grid span{font:700 10px var(--display);letter-spacing:.18em;color:#9aa8c1}
+#stats .stats-grid strong{font:900 26px var(--display);letter-spacing:.04em;color:var(--gold)}
+#stats .stats-fighters{display:grid;gap:4px;margin-bottom:8px}
+#stats .stats-row{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;border-left:3px solid var(--c);background:rgba(255,255,255,.03);padding:7px 12px;font-size:12px;letter-spacing:.06em}
+#stats .stats-row span{color:#a9b7cc}
+#stats .stats-row span:last-child{color:var(--c);min-width:130px;text-align:right}
+@media(max-width:700px){#arcade-progress{bottom:20%;font-size:10px;width:92vw;text-align:center}#stats .stats-row{grid-template-columns:1fr auto;font-size:11px}#stats .stats-row span:last-child{grid-column:1/-1;text-align:left;min-width:0}}
 @media(max-height:540px),(pointer:coarse){#tutorial-guide{bottom:auto;top:18%;width:min(390px,75vw);padding:6px 10px}#tutorial-guide h2{font-size:16px}}
 </style></head>
 <body>
@@ -316,10 +331,11 @@ body[data-mode=tutorial].fight-active #controls{display:none}
       <h1>Elemental<span>Clash</span></h1>
     </div>
     <button id="start-prompt">Press any key / tap to start</button>
+    <div id="arcade-progress" role="status" aria-live="polite" hidden></div>
     <nav aria-label="Main menu">
-      <button id="local-mode">Local</button><button id="online-mode">Online</button>
+      <button id="arcade-mode">Arcade</button><button id="local-mode">Local</button><button id="online-mode">Online</button>
       <button id="tutorial-mode">Tutorial</button><button id="training-mode">Training</button><button id="roster-mode">Characters</button>
-      <button id="settings-mode">Settings</button>
+      <button id="stats-mode">Record</button><button id="settings-mode">Settings</button>
     </nav>
     <dialog id="preferences"><h2>Settings</h2><label><input type="checkbox" id="sound" checked> Game audio</label><label><input type="checkbox" id="motion"> Reduce camera motion</label><label><input type="checkbox" id="physics" checked> Jolt physics</label><small id="physics-status" role="status"></small><form method="dialog"><button>Back</button></form></dialog>
     <div class="room-row hidden" id="room-row"><input id="room-code" maxlength="18" placeholder="ENTER ROOM CODE" value="clash-arena" aria-label="Room code" /><button class="primary" id="join-online">ENTER ARENA</button></div>
@@ -333,10 +349,19 @@ body[data-mode=tutorial].fight-active #controls{display:none}
     <div class="actions">
       <label id="cpu-setting" hidden>CPU <select id="difficulty"><option value="normal">Normal</option><option value="hard">Hard</option><option value="dummy">Practice dummy</option></select></label>
       <button class="primary" id="begin">BEGIN CLASH</button>
+      <button class="secondary" id="variant-toggle" title="Colour and trim swap, unlocked by clearing the arcade ladder">VARIANT · V</button>
       <button class="secondary" id="back-menu">BACK</button>
-      <span class="pick-help">← ↑ ↓ → &nbsp; Navigate &nbsp; · &nbsp; Enter &nbsp; Select</span>
+      <span class="pick-help">← ↑ ↓ → Navigate · Enter Select · V Variant</span>
       <span class="selection-hint" id="selection-hint">Each element has a different combat profile.</span>
     </div>
+  </section>
+
+  <section class="panel hidden" id="stats">
+    <div class="eyebrow">PLAYER RECORD</div>
+    <h2 class="hero-title" style="font-size:clamp(34px,6vw,58px)">YOUR <span>RECORD.</span></h2>
+    <div class="stats-grid" id="stats-grid"></div>
+    <div class="stats-fighters" id="stats-fighters"></div>
+    <div class="actions"><button class="secondary" id="stats-back">BACK TO TITLE</button></div>
   </section>
 
   <div id="mobile-controls">
