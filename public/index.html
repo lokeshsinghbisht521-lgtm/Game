@@ -278,9 +278,10 @@ body.fight-active .control b{color:#f0f7ff}
 
   <div id="controls">
     <div id="move-list"></div>
-    <div class="control">P1 <b>WASD</b> move · <b>SPACE</b> jump · <b>F</b> strike · <b>Q</b> heavy</div>
-    <div class="control"><b>G</b> element · <b>SHIFT</b> dash · <b>H</b> guard · <b>R</b> awaken</div>
-    <div class="control" id="control-p2">P2 <b>ARROWS</b> move · <b>ENTER</b> jump · <b>J</b> strike · <b>O</b> heavy · <b>K</b> element · <b>L</b> dash · <b>I</b> guard · <b>U</b> awaken</div>
+    <div class="control"><b>1 2 3 4</b> LP RP LK RK · <b>A D</b> move · <b>S</b> crouch · <b>W E</b> SSL SSR</div>
+    <div class="control"><b>H</b> guard · <b>Space</b> jump · <b>Shift</b> dash · <b>G</b> skill · <b>R</b> ultimate</div>
+    <div class="control">f = toward rival · d = down · WS = release down then attack</div>
+    <div class="control" id="control-p2">P2 · <b>7 8 9 0</b> attacks · ← → move · ↓ crouch · ↑ / . step · I guard · Enter jump · L dash · K skill · U ultimate</div>
   </div>
 
   <div id="result" role="dialog" aria-modal="true" aria-labelledby="result-title">
@@ -309,6 +310,7 @@ body.fight-active .control b{color:#f0f7ff}
     <p class="lead" id="select-lead">Player 1 chooses first. Player 2 chooses next.</p>
     <div class="character-grid" id="character-grid" role="group" aria-label="Warrior roster"></div>
     <div class="actions">
+      <label id="cpu-setting" hidden>CPU <select id="difficulty"><option value="normal">Normal</option><option value="hard">Hard</option><option value="dummy">Practice dummy</option></select></label>
       <button class="primary" id="begin">BEGIN CLASH</button>
       <button class="secondary" id="back-menu">BACK</button>
       <span class="pick-help">← ↑ ↓ → &nbsp; Navigate &nbsp; · &nbsp; Enter &nbsp; Select</span>
@@ -317,8 +319,8 @@ body.fight-active .control b{color:#f0f7ff}
   </section>
 
   <div id="mobile-controls">
-    <div class="cluster dpad"><button data-key="KeyW" aria-label="Move up">▲</button><button data-key="KeyA" aria-label="Move left">◀</button><button data-key="KeyS" aria-label="Move down">▼</button><button data-key="KeyD" aria-label="Move right">▶</button></div>
-    <div class="cluster acts"><button data-key="Space">JUMP</button><button data-key="KeyF">HIT</button><button data-key="KeyQ">HEAVY</button><button data-key="KeyG">SKILL</button><button data-key="ShiftLeft">DASH</button><button data-key="KeyH">GUARD</button><button data-key="KeyR">ULT</button></div>
+    <div class="cluster dpad"><button data-key="KeyW">SSL</button><button data-key="KeyA">◀</button><button data-key="KeyS">▼</button><button data-key="KeyD">▶</button><button data-key="KeyE">SSR</button></div>
+    <div class="cluster acts"><button data-key="Digit1">1</button><button data-key="Digit2">2</button><button data-key="Digit3">3</button><button data-key="Digit4">4</button><button data-key="Space">JUMP</button><button data-key="KeyG">SKILL</button><button data-key="ShiftLeft">DASH</button><button data-key="KeyH">GUARD</button><button data-key="KeyR">ULT</button></div>
   </div>
   <script type="module" src="/client.js"></script>
 </div>

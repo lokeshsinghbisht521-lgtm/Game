@@ -98,3 +98,35 @@ body.fight-active #leave-match.show{position:fixed;top:auto;bottom:14px;right:16
  #character-grid .card-stats,#select .pick-help{display:none}
  #select .actions{gap:6px}
 }
+
+/* Expandable command card. Leave the playfield and touch clusters interactive. */
+#difficulty{background:#0c1d31;color:white;border:1px solid #98caca;padding:8px}
+body.fight-active #controls.show{display:block!important;bottom:2vh;left:1vw;width:min(425px,44vw);max-height:74vh;overflow:auto;pointer-events:auto;background:#041020d9;border-left:3px solid #ffda8d}
+#controls #move-list{padding:6px 10px;background:none;min-width:0;font-size:13px}
+#toggle-list{padding:6px 9px;background:#ffdb8f;color:#08101b;font:bold 12px Arial}
+#current-move{margin-left:12px;text-transform:uppercase;letter-spacing:.06em}
+#controls .commands{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin:8px 0}
+#controls .commands div{display:flex;align-items:center;line-height:1.2;gap:6px}
+#controls kbd{min-width:32px;width:auto;flex:none;margin:0;padding:1px 4px;font-size:11px}
+body.fight-active #controls .control{text-align:left;font-size:11px;line-height:1.4}
+#controls:not(.expanded) :is(.commands,.control){display:none}
+body.fight-active #controls.show:not(.expanded){width:auto}
+#mobile-controls .dpad button:first-child{grid-column:1}
+#mobile-controls .dpad button:last-child{grid-column:3;grid-row:1}
+#mobile-controls .cluster.acts{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+#mobile-controls .acts button:nth-child(-n+4){color:#ffe3a2;border-color:#fec364;font-size:18px}
+#mobile-controls .acts button:last-child{grid-column:3/5;width:auto;border-radius:20px}
+@media(max-width:800px),(pointer:coarse){
+ body.fight-active #controls.show{width:min(410px,94vw);bottom:calc(min(12vw,48px)*3 + 32px);max-height:calc(100dvh - min(36vw,144px) - 42px);left:2vw}
+ #controls #move-list{font-size:11px}
+ #controls .commands{gap:4px}
+ #mobile-controls .cluster button{width:min(11.6vw,48px);height:min(11.6vw,48px);font-size:10px}
+ #mobile-controls .cluster.dpad{grid-template-columns:repeat(3,min(11.6vw,48px));grid-template-rows:repeat(2,min(11.6vw,48px));align-self:end;gap:3px}
+}
+
+@media(pointer:coarse),(max-width:700px){
+ body.fight-active #controls.show:not(.expanded){bottom:calc(min(11.6vw,48px)*2 + 24px);left:10px;max-width:40vw}
+ #controls:not(.expanded) #move-list{padding:4px 6px;display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+ #controls:not(.expanded) #current-move{margin:0;font-size:10px}
+ #controls:not(.expanded) #toggle-list{font-size:10px;padding:4px}
+}

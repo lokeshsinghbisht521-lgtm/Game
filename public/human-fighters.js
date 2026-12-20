@@ -835,6 +835,7 @@ function turn(b, x, y, z) {
   b.quaternion.premultiply(q.setFromAxisAngle(axis, angle));
 }
 
+const STYLE = { terra: 0.88, volt: 1.08, zephyr: 1.12, umbra: 1.04, frost: 0.96, inferno: 1 };
 export function updateFighter(f, state, t, dt) {
   if (!f.ready) return;
   const { bones: b, model } = f;
@@ -845,8 +846,27 @@ export function updateFighter(f, state, t, dt) {
     run = THREE.MathUtils.clamp((speed - 4) / 3, 0, 1);
   const hit = (ko ? 1 - f.fall : 1) * Math.min(1, (state.flash || 0) / (state.flash < 1 ? 0.3 : 5)),
     guard = Boolean(state.guard) && !ko;
-  const jab = ko ? 0 : Math.sin(Math.PI * Math.min(1, (state.attackPose || 0) / 7));
-  const heavy = ko ? 0 : Math.sin(Math.PI * Math.min(1, (state.heavyPose || 0) / 12));
+  const key = state.move?.key || '';
+  const power = ko
+    ? 0
+    : Math.sin(
+        Math.PI * 0.5 * Math.min(1, Math.max((state.attackPose || 0) / 3.5, (state.heavyPose || 0) / 6)),
+      );
+  const limb =
+    { light: 1, right: 2, kick: 3, heavy: 4, ultimate: 2, skill: 1 }[key] || Number(key.slice(-1)) || 0;
+  const kick = limb >= 3 ? power : 0;
+  const reach = STYLE[f.element];
+  const grab = state.grabbing || state.grabbed;
+  const grip = grab ? Math.min(1, state.gripAge / 14) : 0;
+  const twist = grab ? (grab === 'throw1' ? 1 : -1) * grip : 0;
+  const grabber = state.grabbing ? 1 : 0,
+    victim = state.grabbed ? 1 : 0;
+  const low = key.startsWith('low'),
+    rising = key.startsWith('ws');
+  const crouch = state.crouch ? 1 : rising ? 1 - power : 0;
+  const jab = limb === 1 && !grab ? power : 0,
+    heavy = limb === 2 && !grab ? power : 0;
+  const slip = key.startsWith('ss') ? state.side * power : state.step ? state.side * 0.7 : 0;
   for (const [bone, rest] of f.rest) bone.quaternion.copy(rest);
   f.walk.setEffectiveWeight(move * (1 - run));
   f.run.setEffectiveWeight(move * run);
@@ -855,26 +875,62 @@ export function updateFighter(f, state, t, dt) {
   for (const [bone, rest] of f.rest) rest.copy(bone.quaternion);
   f.fall = ko ? Math.min(1, f.fall + dt * 3) : 0;
   model.rotation.x = -1.52 * THREE.MathUtils.smoothstep(f.fall, 0, 1);
-  model.position.y = 0.46 * f.fall;
+  model.position.y = 0.46 * f.fall - 0.56 * crouch + 0.25 * victim * grip - 0.14 * grabber * grip;
+  model.rotation.z = 0.13 * slip + 0.44 * victim * twist;
   // Work in model space while applying the overlays.
   const yaw = f.root.rotation.y;
   f.root.rotation.y = 0;
   turn(
     b.Spine02,
-    0.04 + 0.028 * Math.sin(t * 3) + 0.22 * heavy - 0.23 * hit + 0.15 * run,
-    -0.36 * jab + 0.46 * heavy,
+    0.04 +
+      0.028 * Math.sin(t * 3) +
+      0.22 * heavy -
+      0.23 * hit +
+      0.15 * run +
+      0.36 * crouch -
+      0.21 * kick +
+      0.4 * victim * grip +
+      0.21 * grabber -
+      0.1 * rising * power +
+      0.21 * key.startsWith('run') * power,
+    -0.36 * jab + 0.46 * heavy + 0.42 * twist + 0.23 * slip + (limb === 3 ? -0.32 : 0.32) * kick,
     0,
   );
   turn(b.Head, 0.11 * guard - 0.16 * hit, 0.055 * Math.sin(t * 1.4), 0);
   for (const s of [-1, 1]) {
     const side = s === 1 ? 'Left' : 'Right',
-      punch = s === 1 ? jab : heavy;
+      punch = grabber ? 0.78 : victim ? 0.36 : s === 1 ? jab : heavy;
+    const extension = limb === (s === 1 ? 3 : 4) ? kick : 0;
     const stance = (1 - move * 0.85) * (1 - f.fall);
     const bend = guard ? 1.88 : 1.01 + s * 0.21 + 0.06 * Math.sin(3 * t);
-    turn(b[side + 'Arm'], -0.22 * stance - 0.56 * guard - 1.32 * punch, -s * 0.5 * punch, -s * 0.28 * stance);
-    turn(b[side + 'ForeArm'], -bend * stance + 0.94 * punch, -s * 0.4 * stance, -s * 0.31 * stance);
-    turn(b[side + 'UpLeg'], air ? (s === 1 ? -1.17 : -0.36) : s * 0.14 * stance, 0, s * 0.107 * stance);
-    turn(b[side + 'Leg'], air ? 0.86 : 0.09 * stance, 0, 0);
+    turn(
+      b[side + 'Arm'],
+      -0.22 * stance - 0.56 * guard - 1.32 * punch * reach + (low ? 0.4 : rising ? -0.06 : 0) * punch,
+      -s * (grab ? 0.12 : 0.5) * punch,
+      -s * 0.28 * stance,
+    );
+    turn(
+      b[side + 'ForeArm'],
+      -bend * stance + (s === 1 ? 1.24 : 0.94) * punch,
+      -s * 0.4 * stance,
+      -s * 0.31 * stance,
+    );
+    turn(
+      b[side + 'UpLeg'],
+      air
+        ? s === 1
+          ? -1.17
+          : -0.36
+        : s * 0.14 * stance - 0.78 * crouch - (low ? 0.34 : 1.6) * extension * reach - 0.36 * victim * grip,
+      0,
+      s * 0.107 * stance + 0.21 * slip,
+    );
+    turn(
+      b[side + 'Leg'],
+      air ? 0.86 : 0.09 * stance + 1.48 * crouch * (1 - extension) + 0.38 * victim * grip,
+      0,
+      0,
+    );
   }
   f.root.rotation.y = yaw;
   f.material.emissive.setRGB(hit * 0.6, hit * 0.18, hit * 0.1);
