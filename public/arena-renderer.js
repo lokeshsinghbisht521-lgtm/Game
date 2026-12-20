@@ -7,6 +7,7 @@
 import { courtyard } from './courtyard.js';
 import * as THREE from './vendor/three/three.module.js';
 import { createFighter, updateFighter } from './human-fighters.js';
+import { setEffectQuality } from './fighter-effects.js';
 
 const ELEMENT_COLORS = [0xff6a24, 0x7fe9ff, 0xd8ff52, 0x93ff9f, 0x7fffe2, 0xb184ff];
 const IDS = ['inferno', 'frost', 'volt', 'terra', 'zephyr', 'umbra'];
@@ -34,6 +35,23 @@ export function createArenaRenderer(canvas) {
   renderer.toneMappingExposure = 1.2;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // Adaptive quality ladder. Each level lowers resolution, shadow work and
+  // aura sprite counts; the render loop picks the level from measured frame
+  // time so weak integrated GPUs hold their frame rate.
+  const QUALITY = [
+    { name: 'high', dpr: 1.25, shadow: 1024, extent: 11, every: 1, aura: 0, petals: 1 },
+    { name: 'high-', dpr: 0.9, shadow: 768, extent: 10, every: 1, aura: 0, petals: 1 },
+    { name: 'balanced', dpr: 0.8, shadow: 512, extent: 9, every: 1, aura: 1, petals: 1 },
+    { name: 'balanced-', dpr: 0.72, shadow: 512, extent: 9, every: 2, aura: 1, petals: 2 },
+    { name: 'performance', dpr: 0.62, shadow: 384, extent: 8.5, every: 2, aura: 2, petals: 2 },
+    { name: 'low', dpr: 0.55, shadow: 256, extent: 8.5, every: 3, aura: 2, petals: 3 },
+  ];
+  const params = new URLSearchParams(location.search);
+  const auraOff = params.get('aura') === 'off';
+  const forced = params.get('quality');
+  const forcedLevel = forced === 'auto' || forced === null ? -1 : Math.max(0, Math.min(QUALITY.length - 1, Number(forced) || 0));
+  let qualityLevel = forcedLevel >= 0 ? forcedLevel : 0;
+  let shadowFrame = 0;
 
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
@@ -74,7 +92,7 @@ export function createArenaRenderer(canvas) {
   sun.shadow.mapSize.set(1536, 1536);
   sun.shadow.camera.left = -14; sun.shadow.camera.right = 14;
   sun.shadow.camera.top = 14; sun.shadow.camera.bottom = -14;
-  sun.shadow.camera.near = 1; sun.shadow.camera.far = 42;
+  sun.shadow.camera.near = 1; sun.shadow.camera.far = 36;
   sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.04;
   scene.add(sun);
   const warmRim = new THREE.DirectionalLight(0xffba77, 2);
@@ -232,6 +250,63 @@ export function createArenaRenderer(canvas) {
     camera.lookAt(cameraTarget);
   }
 
+  function applyQuality(level) {
+    qualityLevel = level;
+    const q = QUALITY[level];
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr));
+    if (sun.shadow.mapSize.x !== q.shadow) {
+      sun.shadow.mapSize.set(q.shadow, q.shadow);
+      if (sun.shadow.map) {
+        sun.shadow.map.dispose();
+        sun.shadow.map = null;
+      }
+    }
+    const cam = sun.shadow.camera;
+    cam.left = cam.bottom = -q.extent;
+    cam.right = cam.top = q.extent;
+    cam.updateProjectionMatrix();
+    renderer.shadowMap.autoUpdate = q.every === 1;
+    setEffectQuality(auraOff ? 3 : q.aura);
+    surface.dataset.quality = q.name;
+  }
+  applyQuality(qualityLevel);
+  let qualityTime = 0,
+    qualityFrames = 0,
+    goodWindows = 0,
+    qualityCooldown = 0,
+    probeWindows = 0,
+    probePause = 0,
+    lastNow = 0;
+  function autoQuality() {
+    if (forcedLevel >= 0) return;
+    const now = performance.now();
+    const real = lastNow ? (now - lastNow) / 1000 : 1 / 60;
+    lastNow = now;
+    qualityTime += Math.min(0.25, real);
+    qualityFrames++;
+    if (qualityCooldown > 0) qualityCooldown--;
+    // Short probing windows at first so a slow GPU reaches its level quickly.
+    if (qualityTime < (probeWindows < 5 ? 0.55 : 1.1)) return;
+    const fps = qualityFrames / (qualityTime - probePause);
+    probePause = 0;
+    probeWindows++;
+    qualityTime = 0;
+    qualityFrames = 0;
+    // Drop fast when below target; climb back only after several steady windows.
+    if (fps < 55 && qualityLevel < QUALITY.length - 1) {
+      applyQuality(qualityLevel + 1);
+      goodWindows = 0;
+      qualityCooldown = 1;
+      probePause = 0.25;
+    } else if (fps > 59.5 && qualityLevel > 0 && qualityCooldown === 0) {
+      if (++goodWindows >= 4) {
+        applyQuality(qualityLevel - 1);
+        goodWindows = 0;
+        qualityCooldown = 4;
+      }
+    } else goodWindows = 0;
+  }
+
   /* --- frame ---------------------------------------------------------- */
   let elapsed = 0;
   const colorTmp = new THREE.Color();
@@ -367,9 +442,14 @@ export function createArenaRenderer(canvas) {
       if (i >= Math.min(ultSlot, ultimatePool.length)) ultimatePool[i].group.visible = false;
     }
 
-    driftPetals(elapsed,props);
+    const q = QUALITY[qualityLevel];
+    driftPetals(elapsed, props, q.petals);
     updateSparks(dt);
+    // Throttled shadow refresh on the lower levels: the sun is static, only
+    // the two fighters move.
+    if (q.every > 1) renderer.shadowMap.needsUpdate = ++shadowFrame % q.every === 0;
     renderer.render(scene, camera);
+    autoQuality();
   }
 
   function spawnImpact(x, y, z, element, kind) {

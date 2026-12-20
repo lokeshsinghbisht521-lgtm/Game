@@ -232,7 +232,7 @@ function strand(parent, material, coords, radius) {
   const path = new THREE.CatmullRomCurve3(coords.map((p) => new V(...p)));
   return piece(
     parent,
-    geo(JSON.stringify([coords, radius]), () => new THREE.TubeGeometry(path, 12, radius, 6)),
+    geo(JSON.stringify([coords, radius]), () => new THREE.TubeGeometry(path, 6, radius, 4)),
     material,
   );
 }
@@ -245,8 +245,8 @@ function shell(parent, material, rows, arc = Math.PI * 2) {
     const vertices = [],
       indices = [];
     rows.forEach(([y, w, d, drop = 0], j) => {
-      for (let i = 0; i <= 24; i++) {
-        const a = arc * (i / 24 - 0.5);
+      for (let i = 0; i <= 14; i++) {
+        const a = arc * (i / 14 - 0.5);
         const fold = cloth ? 0.014 * Math.cos(a * 14) * Math.min(1, Math.abs(y) * 4) : 0;
         const sin = Math.sin(a),
           cos = Math.cos(a);
@@ -258,8 +258,8 @@ function shell(parent, material, rows, arc = Math.PI * 2) {
           y - drop * (1 - Math.abs(sin)) + fold * 0.6,
           (d + fold) * cos + ridge,
         );
-        const n = j * 25 + i;
-        if (i && j) indices.push(n - 26, n - 25, n, n - 26, n, n - 1);
+        const n = j * 15 + i;
+        if (i && j) indices.push(n - 16, n - 15, n, n - 16, n, n - 1);
       }
     });
     const g = new THREE.BufferGeometry();
@@ -953,11 +953,12 @@ function dress(f) {
         ], 0.0105);
     }
   }
+  // Hair is merged into the head batch and does not cast a second shadow pass.
   piece(
     head,
     geo('hair-' + id, () => hairMesh(id, c.hair)),
     mat(c.hair),
-  );
+  ).castShadow = false;
   if (earth) piece(body, geo('torso', torso), mat(c.skin));
   if (earth) {
     for (let i = -10; i <= 10; i++) {

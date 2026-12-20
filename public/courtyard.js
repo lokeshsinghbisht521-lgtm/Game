@@ -366,8 +366,13 @@ export function courtyard(scene, ground, anisotropy) {
     petals.setColorAt(i, new T.Color([0xb61910, 0xe33614, 0x8d1120, 0xf66618][i % 4]));
   }
   petals.frustumCulled = false;
-  return (t, props) => {
+  const drift = { lastT: -1, lastStep: 1 };
+  return (t, props, step = 1) => {
     swing(props);
+    // Low quality levels refresh the falling petals every second or third frame.
+    if (step > 1 && drift.lastStep === step && t - drift.lastT < (step - 1) / 60) return;
+    drift.lastT = t;
+    drift.lastStep = step;
     for (let i = 0; i < 106; i++) {
       const [x, y, z] = seeds[i];
       pose.position.set(x + Math.sin(t * 0.67 + i) * 1.13, ground + ((y + 10 - ((t * 0.76) % 10)) % 10), z);

@@ -95,8 +95,96 @@ export function sculpt(source, id, female) {
     kept.push(idx[i], idx[i + 1], idx[i + 2]);
   }
   g.setIndex(kept);
-  cache.set(id, g);
-  return g;
+  const lean = decimate(g, unit);
+  cache.set(id, lean);
+  return lean;
+}
+
+// Vertex-cluster decimation with a height-dependent cell size. It preserves
+// skin weights, UVs and the face/hand density while cutting dense body
+// triangles that sit under armour or at match distance.
+function decimate(g, unit) {
+  const p = g.attributes.position,
+    n = p.count,
+    idx = g.index.array;
+  const cellSize = (y) => {
+    const h = y * unit;
+    return h > 1.47 ? 0.0026 : h > 1.25 ? 0.009 : h > 0.95 ? 0.013 : h > 0.42 ? 0.018 : 0.024;
+  };
+  const cells = new Map(),
+    remap = new Int32Array(n),
+    sums = [];
+  for (let i = 0; i < n; i++) {
+    const x = p.getX(i),
+      y = p.getY(i),
+      z = p.getZ(i),
+      c = cellSize(y);
+    const key = Math.round(x / c) + ',' + Math.round(y / c) + ',' + Math.round(z / c);
+    let id = cells.get(key);
+    if (id === undefined) {
+      id = sums.length;
+      cells.set(key, id);
+      sums.push({ x, y, z, n: 1, rep: i });
+    } else {
+      const sum = sums[id];
+      sum.x += x;
+      sum.y += y;
+      sum.z += z;
+      sum.n++;
+    }
+    remap[i] = id;
+  }
+  const seen = new Set(),
+    tris = [],
+    used = new Map(),
+    order = [];
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = remap[idx[i]],
+      b = remap[idx[i + 1]],
+      c = remap[idx[i + 2]];
+    if (a === b || b === c || a === c) continue;
+    const lo = Math.min(a, b, c),
+      hi = Math.max(a, b, c),
+      mid = a + b + c - lo - hi,
+      key = lo * 8000001 + mid * 4001 + hi;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const v of [a, b, c])
+      if (!used.has(v)) {
+        used.set(v, order.length);
+        order.push(v);
+      }
+    tris.push(used.get(a), used.get(b), used.get(c));
+  }
+  const pos = new Float32Array(order.length * 3),
+    uvSrc = g.attributes.uv,
+    uv = uvSrc ? new Float32Array(order.length * 2) : null,
+    skinIndex = new Uint16Array(order.length * 4),
+    skinWeight = new Float32Array(order.length * 4);
+  order.forEach((cell, i) => {
+    const sum = sums[cell],
+      rep = sum.rep;
+    pos[i * 3] = sum.x / sum.n;
+    pos[i * 3 + 1] = sum.y / sum.n;
+    pos[i * 3 + 2] = sum.z / sum.n;
+    if (uv) {
+      uv[i * 2] = uvSrc.getX(rep);
+      uv[i * 2 + 1] = uvSrc.getY(rep);
+    }
+    for (let k = 0; k < 4; k++) {
+      skinIndex[i * 4 + k] = g.attributes.skinIndex.getComponent(rep, k);
+      skinWeight[i * 4 + k] = g.attributes.skinWeight.getComponent(rep, k);
+    }
+  });
+  const out = new T.BufferGeometry();
+  out.setAttribute('position', new T.BufferAttribute(pos, 3));
+  if (uv) out.setAttribute('uv', new T.BufferAttribute(uv, 2));
+  out.setAttribute('skinIndex', new T.BufferAttribute(skinIndex, 4));
+  out.setAttribute('skinWeight', new T.BufferAttribute(skinWeight, 4));
+  out.setIndex(tris);
+  out.computeVertexNormals();
+  out.computeBoundingSphere();
+  return out;
 }
 
 // Continuous pectoral, abdominal and oblique surface with spine skinning.
@@ -171,8 +259,8 @@ export function hairMesh(id, color) {
   };
   // 1. Fitted scalp cap. The polar limit is shorter at the front so the cap
   // stops on the forehead at a clean hairline.
-  const NA = 36,
-    NP = 10;
+  const NA = 22,
+    NP = 7;
   for (let i = 0; i <= NA; i++) {
     const a = (i / NA) * Math.PI * 2 - Math.PI;
     const front = (1 - Math.cos(a)) / 2;
@@ -225,7 +313,7 @@ export function hairMesh(id, color) {
   }
   if (id === 'inferno') {
     // Short, very tight brown curls: short looping clumps over the cap.
-    const count = 120;
+    const count = 96;
     for (let i = 0; i < count; i++) {
       const a = i * 2.39996,
         p = Math.sqrt((i + 0.5) / count) * 1.16;
@@ -243,11 +331,11 @@ export function hairMesh(id, color) {
             .addScaledVector(up, 0.008 * Math.sin(t * 4.2 + i)),
         );
       }
-      addStrand(pts, 0.0078 * (0.85 + 0.3 * Math.sin(i * 3.1) ** 2), 5, 7, 1.22 * (0.9 + 0.25 * Math.cos(p)), 2.2);
+      addStrand(pts, 0.0078 * (0.85 + 0.3 * Math.sin(i * 3.1) ** 2), 3, 4, 1.22 * (0.9 + 0.25 * Math.cos(p)), 2.2);
     }
   } else if (id === 'volt') {
     // Short spiky black hair: tapered spikes leaning forward and out.
-    const count = 150;
+    const count = 108;
     for (let i = 0; i < count; i++) {
       const a = ((i * 2.39996) % (Math.PI * 2)) - Math.PI,
         p = 0.46 + 0.68 * ((i * 0.618) % 1);
@@ -259,8 +347,8 @@ export function hairMesh(id, color) {
       addStrand(
         [b.clone(), b.clone().addScaledVector(n, len * 0.55).add(up.clone().multiplyScalar(0.4)).add(forward.clone().multiplyScalar(0.4)), b.clone().addScaledVector(n, len).add(up).add(forward)],
         0.0115,
-        4,
-        5,
+        3,
+        3,
         1.05 + 0.2 * Math.cos(p),
         1.6,
       );
@@ -278,7 +366,7 @@ export function hairMesh(id, color) {
       const p2 = new T.Vector3(side * (0.102 + 0.045 * front + 0.012 * u), 0.12, cz - Math.cos(a) * (0.114 + 0.008 * front));
       const p3 = new T.Vector3(p2.x * 1.1 + 0.014 * Math.sin(i), -0.06, p2.z + 0.008);
       const p4 = new T.Vector3(p2.x * 1.16 + 0.022 * Math.sin(i * 1.7), -len, p2.z + 0.012 + 0.01 * Math.sin(i));
-      addStrand([p0, p1, p2, p3, p4], 0.0118 * (0.9 + 0.2 * Math.abs(Math.sin(i * 1.3))), 7, 11, 1.28 + 0.1 * Math.cos(i), 6);
+      addStrand([p0, p1, p2, p3, p4], 0.0118 * (0.9 + 0.2 * Math.abs(Math.sin(i * 1.3))), 5, 6, 1.28 + 0.1 * Math.cos(i), 6);
     }
   } else if (id === 'umbra') {
     // Dark bangs under the hood; the hood hides the rest.
@@ -289,8 +377,8 @@ export function hairMesh(id, color) {
       addStrand(
         [b, new T.Vector3(b.x * 1.02, 0.222, Math.max(b.z, 0.07)), new T.Vector3(b.x * 0.98 + 0.01 * f, 0.175 + 0.03 * Math.abs(Math.sin(i)), 0.083 + 0.012 * f)],
         0.008,
+        3,
         4,
-        6,
         1.0,
         1.8,
       );
@@ -323,7 +411,7 @@ export function hairMesh(id, color) {
         -len - (wind ? 0.2 : 0.09),
         pz - 0.03 + (wind ? 0.035 * Math.sin(i * 1.4) : 0.012 * b),
       );
-      addStrand([p0, p1, p2, p3, p4, p5], (wind ? 0.0052 : 0.0056) * (0.9 + 0.2 * Math.abs(noise)), 4, 14, 1.06 + 0.16 * b, 3.4);
+      addStrand([p0, p1, p2, p3, p4, p5], (wind ? 0.0056 : 0.006) * (0.9 + 0.2 * Math.abs(noise)), 3, 8, 1.06 + 0.16 * b, 3.4);
     }
   }
   const g = new T.BufferGeometry();

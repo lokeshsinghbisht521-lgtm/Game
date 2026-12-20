@@ -102,6 +102,12 @@ const LOOK = {
   umbra: { kind: 'flame', core: 0xe7b8ff, tint: 0x9a52ff, size: [0.3, 0.47] },
 };
 
+// 0 = full detail, 1 = fewer trails and cores, 2 = hand auras only, 3 = off.
+let quality = 0;
+export function setEffectQuality(q) {
+  quality = q;
+}
+
 function sprite(kind, color, sx, sy) {
   const s = new T.Sprite(spriteMat(kind, color));
   s.center.set(0.5, 0.32);
@@ -144,22 +150,30 @@ export function attachAura(f) {
   const point = new T.Vector3();
   let life = 0;
   f.animateAura = (state, t, dt, limb, power) => {
+    const on = quality < 3;
     // Punch trails: sample the striking wrist through the active frames.
+    // Lower quality levels keep fewer trail sprites alive.
+    const trailCount = quality <= 0 ? trail.length : quality === 1 ? 3 : 0;
     for (let i = trail.length - 1; i >= 0; i--) {
       const s = trail[i];
-      if (i) {
+      if (i && i < trailCount) {
         s.position.copy(trail[i - 1].position);
         s.visible = trail[i - 1].visible;
-      } else {
+      } else if (i === 0 && trailCount > 0) {
         s.visible = power > 0.34 && (limb === 1 || limb === 2) && !state.grabbed;
         if (s.visible) {
           s.position.copy(f.root.worldToLocal(f.fx[limb === 2 ? 1 : 0].getWorldPosition(point)));
         }
+      } else {
+        s.visible = false;
       }
-      s.scale.setScalar(0.55 - i * 0.06);
+      if (i) s.scale.setScalar(0.55 - i * 0.06);
     }
     for (let i = 0; i < hands.length; i++) {
       const [outer, inner] = hands[i];
+      outer.visible = on;
+      if (inner) inner.visible = on && quality <= 1;
+      if (!on) continue;
       const flick = 1 + 0.08 * Math.sin(24 * t + i * 2.1);
       outer.scale.set(sx * flick, sy * (2 - flick), 1);
       outer.material.rotation = 0.4 * Math.sin(9 * t + i * 3);
@@ -171,8 +185,10 @@ export function attachAura(f) {
       life = f.element === 'terra' ? 0.42 : 0.62;
     }
     life = Math.max(0, life - dt);
-    pulse.visible = life > 0;
-    pulse.scale.setScalar(f.element === 'terra' ? 5.4 - 9 * life : 4.5 - 6 * life);
-    ringMat.opacity = Math.min(1, life * 1.6);
+    pulse.visible = on && life > 0;
+    if (pulse.visible) {
+      pulse.scale.setScalar(f.element === 'terra' ? 5.4 - 9 * life : 4.5 - 6 * life);
+      ringMat.opacity = Math.min(1, life * 1.6);
+    }
   };
 }
