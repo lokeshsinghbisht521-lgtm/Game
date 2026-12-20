@@ -7,11 +7,6 @@ import * as THREE from './vendor/three/three.module.js';
 import { GLTFLoader } from './vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from './vendor/three/examples/jsm/utils/SkeletonUtils.js';
 
-const SOURCES = {
-  man: './assets/humans/man-rigged.glb',
-  woman: './assets/humans/woman-rigged.glb',
-};
-
 const SPEC = {
   inferno: { gender: 'man', height: 1.02, bulk: 1.12 },
   frost: { gender: 'man', height: 1.03, bulk: 0.93 },
@@ -103,7 +98,7 @@ const sourcePromises = {};
 function preload(kind) {
   if (!sourcePromises[kind]) {
     sourcePromises[kind] = new Promise((resolve, reject) => {
-      loader.load(SOURCES[kind], (gltf) => resolve(gltf), undefined, reject);
+      loader.load('./assets/humans/' + kind + '.glb', (gltf) => resolve(gltf), undefined, reject);
     }).catch((error) => {
       console.error('fighter model failed to load:', kind, error);
       return null;
@@ -193,7 +188,7 @@ function suit(source, id, c, female) {
         diffuseColor.rgb=base*skin*vec3(1.35,1.65,1.85);
         float eye=exp(-pow(abs(x-.033)/.016,2.)-pow(abs(y-${female ? '1.632' : '1.648'})/.008,2.));
         diffuseColor.rgb+=vec3(.065,.058,.048)*eye;
-        ${id === 'umbra' ? 'diffuseColor.rgb*=vec3(.36,.31,.5);' : ''}
+        ${id === 'umbra' ? 'diffuseColor.rgb*=vec3(.13,.10,.21);' : ''}
         ${id === 'terra' ? 'diffuseColor.rgb*=1.+.063*sin(780.*y)*smoothstep(.046,.076,x);' : ''}
         ${
           ['zephyr', 'frost', 'terra', 'inferno', 'volt', 'umbra'].includes(id)
@@ -223,6 +218,12 @@ function suit(source, id, c, female) {
       }
     `,
       );
+    if (id === 'umbra') {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        float iris=exp(-pow((abs(rest.x)-.033)/.005,2.)-pow((rest.y-1.632)/.003,2.));
+        totalEmissiveRadiance+=vec3(.15,.075,.28)*iris*smoothstep(.054,.078,rest.z);`);
+    }
   };
   return m;
 }
@@ -936,57 +937,22 @@ function dress(f) {
     }
   }
 
-  if (earth) {
-    // Full green beard along the jaw and cheeks.
-    for (let i = -14; i <= 14; i++) {
-      const a = i * 0.09;
-      strand(head, mat(0x1f5530), [
-        [0.09 * Math.sin(a), 0.03, 0.068 * Math.cos(a) + 0.002],
-        [0.096 * Math.sin(a), 0.006, 0.076 * Math.cos(a) + 0.004],
-        [0.074 * Math.sin(a), -0.016, 0.07 * Math.cos(a) + 0.006],
-      ], 0.0115);
-      if (Math.abs(i) < 10)
-        strand(head, mat(0x2a6b3a), [
-          [0.064 * Math.sin(a), -0.006, 0.08 * Math.cos(a) + 0.004],
-          [0.042 * Math.sin(a), -0.02, 0.08 * Math.cos(a) + 0.004],
-          [0.026 * Math.sin(a), -0.036, 0.068 * Math.cos(a) + 0.004],
-        ], 0.0105);
-    }
+  if (ice || wind) {
+    piece(head, geo('hair-' + id, () => hairMesh(id, c.hair)), mat(c.hair));
   }
-  // Hair is merged into the head batch and does not cast a second shadow pass.
-  piece(
-    head,
-    geo('hair-' + id, () => hairMesh(id, c.hair)),
-    mat(c.hair),
-  ).castShadow = false;
   if (earth) piece(body, geo('torso', torso), mat(c.skin));
-  if (earth) {
-    for (let i = -10; i <= 10; i++) {
-      const a = i * 0.13;
-      strand(
-        head,
-        mat(0x261912),
-        [
-          [0.077 * Math.sin(a), 0.046 + 0.035 * Math.abs(a), 0.085 * Math.cos(a)],
-          [0.075 * Math.sin(a), 0.012, 0.096 * Math.cos(a)],
-          [0.047 * Math.sin(a), -0.048 + 0.027 * Math.abs(a) + 0.004 * Math.sin(i * 9), 0.085 * Math.cos(a)],
-        ],
-        0.007,
-      );
-    }
-  }
 }
 
 export function createFighter(element) {
   if (!Object.hasOwn(SPEC, element)) element = 'inferno';
   const spec = SPEC[element];
   const f = { element, root: new THREE.Group(), bones: {}, fx: [], tails: [], ready: false, fall: 0 };
-  preload(spec.gender).then((asset) => {
+  preload(element).then((asset) => {
     if (!asset || f.disposed) return;
     const model = (f.model = cloneSkinned(asset.scene));
     model.traverse((o) => {
       if (o.isBone) f.bones[o.name] = o;
-      if (o.isMesh) {
+      if (o.isSkinnedMesh) {
         f.skin = o;
         o.geometry = sculpt(o.geometry, element, spec.gender === 'woman');
         o.material = f.material = suit(o.material, element, PALETTE[element], spec.gender === 'woman');

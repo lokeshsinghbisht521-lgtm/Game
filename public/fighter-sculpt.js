@@ -5,7 +5,7 @@ import * as T from './vendor/three/three.module.js';
 // mouth width/lift, cheek height and age-related hollowing.
 const portraits = {
   inferno: [10, 4, 2, 5, 6, 3, -2, 6, -2, 4, 2],
-  frost: [-8, 9, 7, -3, 2, -2, 4, -3, 1, 6, 1],
+  frost: [-15, 6, 3, -3, 1, -1, 3, -3, 1, 8, 1],
   volt: [-3, -4, -4, 2, 5, 1, 0, 2, 3, 2, 0],
   terra: [14, 11, 5, 7, 7, -1, -3, 7, -4, 9, 5],
   zephyr: [5, -3, -3, 1, 1, 3, 3, 4, 3, 5, 0],
@@ -51,7 +51,7 @@ export function sculpt(source, id, female) {
       y +=
         k *
         (lift * eye +
-          smile * lip * smooth(a, 0, 0.022) -
+          (smile + (id === 'volt' && x > 0 ? 9 : 0)) * lip * smooth(a, 0, 0.022) -
           chin * lower +
           cheeks * cheek * 0.45 -
           brow * ridge * 0.4);
@@ -119,7 +119,10 @@ function decimate(g, unit) {
       y = p.getY(i),
       z = p.getZ(i),
       c = cellSize(y);
-    const key = Math.round(x / c) + ',' + Math.round(y / c) + ',' + Math.round(z / c);
+    // Separate facial UV islands that meet at the same position.
+    const uv = g.attributes.uv;
+    const island = y * unit > 1.49 && uv ? Math.floor(uv.getX(i)*64) + '/' + Math.floor(uv.getY(i)*64) + ':' : '';
+    const key = island + Math.round(x / c) + ',' + Math.round(y / c) + ',' + Math.round(z / c);
     let id = cells.get(key);
     if (id === undefined) {
       id = sums.length;
@@ -387,7 +390,7 @@ export function hairMesh(id, color) {
     // Frost and Zephyr: very long straight silver-white hair, parted near
     // the centre, falling around the face and streaming with the wind.
     const wind = id === 'zephyr',
-      count = wind ? 108 : 96;
+      count = wind ? 55 : 46;
     for (let i = 0; i < count; i++) {
       const u = (i + 0.5) / count,
         a = (u - 0.5) * 4.95,
