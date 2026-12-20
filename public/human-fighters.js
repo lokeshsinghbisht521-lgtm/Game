@@ -1,5 +1,6 @@
 import { sculpt, torso, hairMesh } from './fighter-sculpt.js';
 import { batchCostume } from './fighter-batch.js';
+import { attachAura } from './fighter-effects.js';
 /* Grab3D CC0 skinned humans. See assets/README.md for provenance. */
 import { mergeGeometries } from './vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as THREE from './vendor/three/three.module.js';
@@ -22,7 +23,7 @@ const SPEC = {
 
 const PALETTE = {
   inferno: {
-    skin: 0x975b42,
+    skin: 0x5e3a28,
     armor: 0x2a1216,
     plate: 0xa32c1d,
     trim: 0xe8bb63,
@@ -31,7 +32,7 @@ const PALETTE = {
     glow: 0xff5a1e,
     metal: 0x9a5f31,
     leather: 0x4a2c1d,
-    hair: 0x2a1a12,
+    hair: 0x4a2d1c,
   },
   frost: {
     skin: 0xf2d9cb,
@@ -52,13 +53,13 @@ const PALETTE = {
     trim: 0xf1c74f,
     cloth: 0x2b4f8f,
     cloth2: 0x17243f,
-    glow: 0xd6ff4a,
+    glow: 0x4fc3ff,
     metal: 0xe8c76e,
     leather: 0x5a3c26,
-    hair: 0x3a2418,
+    hair: 0x141114,
   },
   terra: {
-    skin: 0x8d5c3b,
+    skin: 0x5c2f1c,
     armor: 0x3b5328,
     plate: 0x487533,
     trim: 0xd0ab54,
@@ -67,7 +68,7 @@ const PALETTE = {
     glow: 0x8bff9a,
     metal: 0xa8833f,
     leather: 0x5c4227,
-    hair: 0x224d30,
+    hair: 0x2a6b3a,
   },
   zephyr: {
     skin: 0xf3ddd0,
@@ -91,7 +92,7 @@ const PALETTE = {
     glow: 0xa96bff,
     metal: 0x57406e,
     leather: 0x2a2030,
-    hair: 0x1b1420,
+    hair: 0x2a1a3a,
   },
 };
 
@@ -192,10 +193,10 @@ function suit(source, id, c, female) {
         diffuseColor.rgb=base*skin*vec3(1.35,1.65,1.85);
         float eye=exp(-pow(abs(x-.033)/.016,2.)-pow(abs(y-${female ? '1.632' : '1.648'})/.008,2.));
         diffuseColor.rgb+=vec3(.065,.058,.048)*eye;
-        ${id === 'umbra' ? 'diffuseColor.rgb*=vec3(1.,.82,.93);' : ''}
+        ${id === 'umbra' ? 'diffuseColor.rgb*=vec3(.36,.31,.5);' : ''}
         ${id === 'terra' ? 'diffuseColor.rgb*=1.+.063*sin(780.*y)*smoothstep(.046,.076,x);' : ''}
         ${
-          ['zephyr', 'frost', 'terra'].includes(id)
+          ['zephyr', 'frost', 'terra', 'inferno', 'volt', 'umbra'].includes(id)
             ? `
           if(y>1.725 || (y>1.57 && (rest.z<.04 || x>.084) && l<.07))
             diffuseColor.rgb=hair*(.46+5.*l);`
@@ -206,7 +207,7 @@ function suit(source, id, c, female) {
             ? `
           float jaw = 1.564 + .71*x + .001*sin(x*1381.);
           if(y>1.535 && y<jaw && rest.z>.055)
-            diffuseColor.rgb*=mix(${id === 'terra' ? '.095' : '.26'},1.,smoothstep(jaw-.009,jaw,y));
+            ${id === 'terra' ? 'diffuseColor.rgb=mix(vec3(.07,.2,.085),diffuseColor.rgb,smoothstep(jaw-.012,jaw,y));' : 'diffuseColor.rgb*=mix(.16,1.,smoothstep(jaw-.011,jaw,y));'}
         `
             : ''
         }
@@ -218,7 +219,7 @@ function suit(source, id, c, female) {
         else if(y>1.) tint=${id === 'terra' ? 'skin' : 'cloth'};
         diffuseColor.rgb=tint*(.62+1.7*l);
         ${id === 'terra' || id === 'zephyr' ? 'if(arm && y>.77 && y<1.34) diffuseColor.rgb=base*skin*1.6;' : ''}
-        ${id === 'terra' ? 'if(y<.167 || (arm && y>1.0)) diffuseColor.rgb=skin*(.82+.35*l);' : ''}
+        ${id === 'terra' ? 'if(y<.5 || (arm && y>1.0)) diffuseColor.rgb=skin*(.82+.35*l);' : ''}
       }
     `,
       );
@@ -308,8 +309,11 @@ function dress(f) {
   const trim = sideMat(c.trim, 0.28, 0.44),
     metal = sideMat(c.plate, 0.32, 0.38),
     dark = sideMat(c.armor, 0.5, 0.26),
-    fabric = sideMat(ice ? 0xbedbea : fire ? 0xa91f17 : c.cloth),
-    glow = mat(c.glow, 0.4, 0, c.glow, 1.8);
+    fabric = sideMat(ice ? 0xf3f8fc : fire ? 0xa91f17 : c.cloth),
+    glow = mat(c.glow, 0.4, 0, c.glow, 1.8),
+    red = sideMat(0xb2261a, 0.34, 0.3),
+    silver = sideMat(0xdfeaf4, 0.26, 0.62),
+    leather = sideMat(c.leather, 0.82, 0.04);
   // Convert metre-based costume coordinates into each joint's local bind frame.
   model.updateMatrixWorld(true);
   function anchor(name, x = 0, y = 0, z = 0) {
@@ -328,7 +332,7 @@ function dress(f) {
     const y = -0.19 + i * 0.061,
       w = 0.178 + i * 0.009;
     if (!earth) {
-      shell(body, shadow ? dark : i === 2 ? metal : wind ? fabric : dark, [
+      shell(body, shadow ? dark : fire ? (i === 2 ? red : dark) : i === 2 ? metal : wind ? fabric : dark, [
         [y, w, 0.143, 0.038],
         [y + 0.085, w + 0.005, 0.15, 0.028],
       ]);
@@ -339,7 +343,7 @@ function dress(f) {
     }
   }
   if (!earth) {
-    shell(body, wind ? fabric : metal, [
+    shell(body, wind ? fabric : fire ? dark : metal, [
       [-0.022, 0.201, 0.158, 0.066],
       [0.023, 0.218, 0.172, 0.047],
       [0.078, 0.233, 0.181, 0.025],
@@ -351,16 +355,79 @@ function dress(f) {
       [-0.024, 0.204, 0.161, 0.066],
       [-0.01, 0.211, 0.167, 0.066],
     ]);
+    if (fire) {
+      // Gold filigree scrolls, glowing chest flame and recessed vents.
+      for (const s of [-1, 1]) {
+        strand(body, trim, [[s * 0.02, 0.05, 0.193], [s * 0.075, 0.06, 0.181], [s * 0.13, 0.1, 0.152], [s * 0.165, 0.13, 0.12]], 0.007);
+        strand(body, trim, [[s * 0.03, 0.03, 0.195], [s * 0.09, 0.005, 0.178], [s * 0.15, 0.025, 0.14]], 0.006);
+        strand(body, glow, [[s * 0.02, 0.045, 0.198], [s * 0.06, 0.075, 0.19], [s * 0.1, 0.1, 0.168], [s * 0.128, 0.142, 0.14]], 0.008);
+        for (let v = 0; v < 3; v++)
+          piece(body, boxGeo(0.042, 0.012, 0.018), mat(0x0a0607), [s * (0.158 + (v % 2) * 0.012), 0.02 - v * 0.026, 0.142 - v * 0.006], [0.1, s * 0.62, 0]);
+      }
+      // Large glowing flame crest at the sternum.
+      piece(body, octGeo(0.085), glow, [0, 0.07, 0.196], [0, 0, 0], [0.62, 1.35, 0.38]);
+      piece(body, octGeo(0.042), glow, [0, 0.13, 0.186], [0, 0, 0], [0.62, 1.5, 0.3]);
+      for (const s of [-1, 1]) {
+        piece(body, octGeo(0.04), trim, [s * 0.045, 0.055, 0.199], [0, 0, s * -0.6], [0.6, 1.5, 0.34]);
+        piece(body, octGeo(0.026), glow, [s * 0.05, 0.052, 0.203], [0, 0, s * -0.6], [0.6, 1.4, 0.28]);
+      }
+    }
+    if (ice) {
+      // High collar and silver filigree scrolls.
+      shell(body, metal, [
+        [0.15, 0.1, 0.1],
+        [0.2, 0.118, 0.112],
+        [0.236, 0.116, 0.108],
+      ], 3.4);
+      shell(body, silver, [
+        [0.222, 0.121, 0.113],
+        [0.238, 0.118, 0.11],
+      ], 3.4);
+      for (const s of [-1, 1]) {
+        strand(body, silver, [[s * 0.02, 0.095, 0.192], [s * 0.07, 0.112, 0.176], [s * 0.105, 0.148, 0.138], [s * 0.165, 0.16, 0.092]], 0.006);
+        strand(body, silver, [[s * 0.035, 0.07, 0.192], [s * 0.085, 0.055, 0.174], [s * 0.135, 0.078, 0.146], [s * 0.18, 0.06, 0.094]], 0.0055);
+        strand(body, silver, [[s * 0.03, 0.045, 0.192], [s * 0.06, 0.02, 0.188], [s * 0.1, 0.01, 0.166], [s * 0.15, -0.01, 0.13]], 0.005);
+        piece(body, octGeo(0.024), glow, [s * 0.075, 0.11, 0.186], [0, 0, s * 0.4], [0.7, 1.4, 0.4]);
+      }
+      // Ice crystal pendant at the collar.
+      piece(body, octGeo(0.05), trim, [0, 0.135, 0.19], [0, 0, 0], [0.55, 1.5, 0.4]);
+      piece(body, octGeo(0.038), glow, [0, 0.135, 0.196], [0, 0, 0], [0.5, 1.6, 0.35]);
+    }
+    if (bolt) {
+      // Gold scroll trim and glowing electric-blue amplifier nodes.
+      for (const s of [-1, 1]) {
+        strand(body, trim, [[s * 0.02, 0.1, 0.188], [s * 0.08, 0.095, 0.172], [s * 0.14, 0.13, 0.13]], 0.008);
+        piece(body, octGeo(0.032), glow, [s * 0.078, 0.105, 0.178], [0, 0, s * 0.3], [0.8, 1.35, 0.45]);
+        piece(body, octGeo(0.02), mat(0xffffff, 0.3, 0, 0xd8f3ff, 2.2), [s * 0.078, 0.105, 0.186], [0, 0, s * 0.3], [0.6, 1.2, 0.3]);
+      }
+      piece(body, octGeo(0.034), trim, [0, 0.14, 0.176], [0, 0, Math.PI / 4], [0.8, 1.2, 0.4]);
+      piece(body, octGeo(0.02), glow, [0, 0.14, 0.186], [0, 0, Math.PI / 4], [0.8, 1.2, 0.3]);
+    }
   }
-  shell(belt, dark, [
-    [-0.045, 0.205, 0.159],
-    [0.05, 0.196, 0.15],
-  ]);
-  for (const y of [-0.04, 0.043])
-    shell(belt, trim, [
-      [y, 0.206, 0.161],
-      [y + 0.009, 0.206, 0.161],
+  if (earth) {
+    shell(belt, leather, [
+      [-0.078, 0.212, 0.166],
+      [0.068, 0.2, 0.154],
     ]);
+    for (const y of [-0.08, 0.06])
+      shell(belt, trim, [
+        [y, 0.214, 0.168],
+        [y + 0.014, 0.214, 0.168],
+      ]);
+    const stone = mat(0x8d9289, 0.82, 0.08);
+    for (const a of [-1.15, -0.58, 0.58, 1.15])
+      piece(belt, octGeo(0.042), stone, [Math.sin(a) * 0.19, -0.004, Math.cos(a) * 0.158], [0, 0, 0], [0.95, 1.15, 0.38]);
+  } else {
+    shell(belt, dark, [
+      [-0.045, 0.205, 0.159],
+      [0.05, 0.196, 0.15],
+    ]);
+    for (const y of [-0.04, 0.043])
+      shell(belt, trim, [
+        [y, 0.206, 0.161],
+        [y + 0.009, 0.206, 0.161],
+      ]);
+  }
   function gem(g, y, z, r) {
     piece(g, octGeo(r), trim, [0, y, z], [0, 0, 0], [0.78, 1.2, 0.5]);
     piece(g, octGeo(r * 0.66), glow, [0, y, z + r * 0.31], [0, 0, 0], [0.75, 1.25, 0.5]);
@@ -413,22 +480,68 @@ function dress(f) {
       }
     }
     const shoulder = anchor(side + 'Arm');
-    for (let i = 0; i < (ice || fire ? 2 : 1); i++) {
+    // Terra carries one massive pauldron on the LEFT shoulder only.
+    for (let i = 0; i < (ice || fire ? 2 : 1) && !(earth && s === -1); i++) {
       const g = new THREE.Group();
       shoulder.add(g);
       g.position.set(s * i * 0.034, -i * 0.064, 0.017);
       g.rotation.z = -s * (ice ? 0.62 : earth ? 0.42 : 0.24);
-      shell(g, fire ? dark : metal, [
-        [-0.043, 0.139, 0.154],
-        [0.005, 0.141, 0.149],
-        [0.051, 0.126, 0.143],
-        [0.088, 0.082, 0.102],
-        [ice ? 0.145 : 0.116, 0.014, 0.019],
-      ]);
-      shell(g, trim, [
-        [-0.046, 0.142, 0.156],
-        [-0.029, 0.143, 0.158],
-      ]);
+      if (fire) {
+        g.scale.set(1.2, 1.16, 1.2);
+        shell(g, red, [
+          [-0.046, 0.152, 0.168],
+          [0.005, 0.154, 0.162],
+          [0.056, 0.136, 0.154],
+          [0.094, 0.088, 0.108],
+          [0.12, 0.014, 0.019],
+        ]);
+        // Thick ornate gold rim and ridge.
+        shell(g, trim, [
+          [-0.05, 0.155, 0.171],
+          [-0.016, 0.157, 0.172],
+        ]);
+        for (const d of [-1, 1])
+          strand(g, trim, [[d * 0.09, 0.05, 0.085], [d * 0.05, 0.075, 0.132], [0, 0.086, 0.15]], 0.009);
+        shell(g, dark, [
+          [0.078, 0.1, 0.12],
+          [0.108, 0.05, 0.066],
+        ]);
+      } else if (earth) {
+        g.scale.set(1.34, 1.3, 1.34);
+        g.position.z = 0.006;
+        shell(g, metal, [
+          [-0.046, 0.152, 0.168],
+          [0.005, 0.154, 0.162],
+          [0.056, 0.136, 0.154],
+          [0.094, 0.088, 0.108],
+          [0.12, 0.014, 0.019],
+        ]);
+        shell(g, trim, [
+          [-0.05, 0.155, 0.171],
+          [-0.022, 0.157, 0.172],
+        ]);
+        // Gold vine and leaf inlay across the green stone.
+        for (const d of [-1, 1]) {
+          strand(g, trim, [[d * 0.11, 0.01, 0.1], [d * 0.07, 0.05, 0.14], [0, 0.072, 0.156], [0, 0.1, 0.09]], 0.009);
+          piece(g, octGeo(0.03), trim, [d * 0.075, 0.032, 0.13], [0, 0, d * 0.5], [0.6, 1.3, 0.5]);
+        }
+      } else {
+        if (ice) g.scale.set(0.84, 0.8, 0.84);
+        if (wind) { g.scale.set(0.64, 0.6, 0.72); g.rotation.x = -0.52; g.position.z = -0.028; g.position.y = -0.014; }
+        shell(g, fire ? dark : wind ? sideMat(0xb4ced6, 0.28, 0.55) : metal, [
+          [-0.043, 0.139, 0.154],
+          [0.005, 0.141, 0.149],
+          [0.051, 0.126, 0.143],
+          [0.088, 0.082, 0.102],
+          [ice ? 0.145 : 0.116, 0.014, 0.019],
+        ]);
+        shell(g, wind ? sideMat(0x8fb6c2, 0.3, 0.5) : trim, [
+          [-0.046, 0.142, 0.156],
+          [wind ? -0.032 : -0.029, 0.143, 0.158],
+        ]);
+        if (ice) strand(g, silver, [[-0.09, 0.03, 0.1], [0, 0.065, 0.146], [0.09, 0.03, 0.1]], 0.007);
+        if (bolt) piece(g, octGeo(0.028), glow, [s * 0.05, 0.02, 0.128], [0, 0, 0], [1, 1.2, 0.5]);
+      }
     }
     strand(
       body,
@@ -452,27 +565,49 @@ function dress(f) {
         ],
         0.018,
       );
+    if (shadow && s === 1) {
+      // Silver corset lacing across the black tooled leather.
+      for (let k = 0; k < 5; k++) {
+        const y = 0.128 - k * 0.034;
+        strand(body, silver, [[-0.05, y, 0.186], [0, y - 0.014, 0.194], [0.05, y - 0.02, 0.176]], 0.0045);
+        strand(body, silver, [[0.05, y, 0.186], [0, y - 0.014, 0.194], [-0.05, y - 0.02, 0.176]], 0.0045);
+      }
+      for (const y of [-0.03, 0.06, 0.148]) piece(body, boxGeo(0.042, 0.022, 0.014), silver, [0, y, 0.192]);
+    }
     if (bolt || shadow) {
       piece(belt, boxGeo(0.088, 0.05, 0.061), dark, [s * 0.134, 0.032, 0.13], [0, s * 0.54, 0]);
       piece(belt, octGeo(0.012), trim, [s * 0.149, 0.016, 0.163]);
     }
     if (bolt || shadow)
-      piece(belt, boxGeo(0.085, 0.102, 0.055), mat(c.leather), [s * 0.134, 0, 0.128], [0, s * 0.54, 0]);
+      piece(belt, boxGeo(0.085, 0.102, 0.055), bolt ? trim : mat(c.leather), [s * 0.134, 0, 0.128], [0, s * 0.54, 0]);
+    if (bolt) piece(belt, boxGeo(0.07, 0.036, 0.02), mat(0xb8892e, 0.36, 0.55), [s * 0.134, 0.032, 0.156], [0, s * 0.54, 0]);
     const cuff = anchor(side + 'ForeArm', s * 0.076, -0.1, 0.049);
     cuff.quaternion.multiply(
       new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), new V(-s * 0.15, 0.18, -0.1).normalize()),
     );
+    if (fire) cuff.scale.multiplyScalar(1.14);
+    if (shadow) cuff.scale.multiplyScalar(0.94);
     shell(cuff, bolt ? dark : metal, [
       [-0.115, 0.055, 0.055],
       [0.07, 0.084, 0.083],
       [0.11, 0.087, 0.085, 0.02],
     ]);
+    if (fire) {
+      for (const d of [-1, 1])
+        strand(cuff, glow, [[d * 0.03, -0.105, 0.056], [d * 0.052, -0.01, 0.086], [d * 0.04, 0.068, 0.09]], 0.005);
+      piece(cuff, octGeo(0.026), glow, [0, 0.07, 0.088], [0, 0, 0], [1, 1.3, 0.4]);
+    }
+    if (bolt) {
+      piece(cuff, octGeo(0.022), glow, [0, 0.02, 0.082], [0, 0, 0], [1, 1.4, 0.5]);
+      strand(cuff, glow, [[-0.04, 0.0, 0.076], [0, 0.045, 0.086], [0.045, 0.005, 0.076]], 0.005);
+    }
+    if (ice) strand(cuff, silver, [[-0.07, -0.04, 0.045], [0, 0.01, 0.09], [0.07, 0.05, 0.05], [0, 0.085, 0.086]], 0.006);
     for (const y of [-0.103, 0.077])
       shell(cuff, trim, [
         [y, y < 0 ? 0.061 : 0.089, y < 0 ? 0.061 : 0.089],
         [y + 0.014, y < 0 ? 0.061 : 0.089, y < 0 ? 0.061 : 0.089],
       ]);
-    if (earth) {
+    if (earth && s === 1) {
       const upper = anchor(side + 'Arm', s * 0.045, -0.1, 0.005);
       upper.rotateZ(s * 0.42);
       shell(upper, trim, [
@@ -481,29 +616,46 @@ function dress(f) {
       ]);
     }
     const shin = anchor(side + 'Leg', s * 0.01, -0.2, -0.02);
-    shell(shin, shadow ? dark : metal, [
-      [-0.206, 0.076, 0.09],
-      [-0.05, 0.089, 0.103],
-      [0.12, 0.101, 0.11],
-      [0.18, 0.095, 0.114, -0.043],
-    ]);
-    shell(shin, trim, [
-      [0.157, 0.1, 0.116, -0.043],
-      [0.176, 0.099, 0.117, -0.043],
-    ]);
-    for (const direction of [-1, 1]) {
-      strand(
-        shin,
-        trim,
-        [
-          [0, -0.143, 0.095],
-          [direction * 0.048, 0.021, 0.096],
-          [direction * 0.073, 0.14, 0.081],
-        ],
-        0.005,
-      );
+    if (earth) {
+      // Bare legs: only leather straps and a gold vine band at the ankle.
+      shell(shin, leather, [
+        [-0.204, 0.067, 0.079],
+        [-0.15, 0.075, 0.087],
+      ]);
+      for (const y of [-0.2, -0.165])
+        shell(shin, trim, [
+          [y, 0.07, 0.082],
+          [y + 0.01, 0.073, 0.085],
+        ]);
+      strand(shin, trim, [[-0.05, -0.18, 0.07], [0, -0.155, 0.098], [0.05, -0.18, 0.07], [0, -0.205, 0.07], [-0.05, -0.18, 0.07]], 0.005);
+    } else {
+      shell(shin, shadow ? dark : metal, [
+        [-0.206, 0.076, 0.09],
+        [-0.05, 0.089, 0.103],
+        [0.12, 0.101, 0.11],
+        [0.18, 0.095, 0.114, -0.043],
+      ]);
+      shell(shin, trim, [
+        [0.157, 0.1, 0.116, -0.043],
+        [0.176, 0.099, 0.117, -0.043],
+      ]);
+      for (const direction of [-1, 1]) {
+        strand(
+          shin,
+          trim,
+          [
+            [0, -0.143, 0.095],
+            [direction * 0.048, 0.021, 0.096],
+            [direction * 0.073, 0.14, 0.081],
+          ],
+          0.005,
+        );
+      }
+      if (bolt) {
+        piece(shin, octGeo(0.028), glow, [0, -0.08, 0.1], [0, 0, 0], [0.9, 1.4, 0.4]);
+        piece(shin, octGeo(0.018), glow, [0, 0.03, 0.104], [0, 0, 0], [0.9, 1.4, 0.4]);
+      } else gem(shin, 0.131, 0.113, 0.031);
     }
-    gem(shin, 0.131, 0.113, 0.031);
     const foot = anchor(side + 'Foot', 0, -0.1, 0.066);
     if (earth) {
       for (const z of [0.018, 0.086])
@@ -531,7 +683,7 @@ function dress(f) {
       piece(
         foot,
         sphGeo(0.092),
-        bolt ? mat(c.leather) : dark,
+        bolt ? metal : dark,
         [0, 0.044, 0],
         [0, s * 0.28, 0],
         [0.93, 0.7, 1.71],
@@ -604,6 +756,18 @@ function dress(f) {
         ],
         wind ? 0.51 : 1.85,
       );
+      // Frost: white cape outside, ice-blue lining inside.
+      if (ice)
+        shell(
+          cape,
+          sideMat(0xa9d4ef, 0.6, 0.05),
+          [
+            [-0.635, 0.316, 0.246, 0.1],
+            [-0.3, 0.212, 0.126],
+            [0.055, 0.118, 0.022],
+          ],
+          1.72,
+        );
       cape.userData.rest = cape.quaternion.clone();
       f.tails.push(cape);
     }
@@ -700,53 +864,95 @@ function dress(f) {
   }
   if (wind) {
     for (const s of [-1, 1]) {
-      const scarf = anchor('Spine', s * 0.185, 0.05, -0.005);
+      const scarf = anchor('Spine', s * 0.125, -0.11, -0.085);
       scarf.userData.cloth = true;
-      scarf.rotation.y = s * 1.21;
+      scarf.rotation.y = s * 0.52;
       const rows = [];
       for (let i = 24; i >= 0; i--) {
         const t = i / 24;
         rows.push([
-          0.024 - 0.93 * t,
-          0.128 + 0.046 * Math.sin(Math.PI * t),
-          0.054 + 0.381 * t + 0.086 * Math.sin(t * 6.28),
-          0.054 * t,
+          0.022 - 0.8 * t,
+          0.066 + 0.03 * Math.sin(Math.PI * t),
+          0.03 + 0.38 * t + 0.085 * Math.sin(t * 7.5),
+          0.034 * t,
         ]);
       }
-      shell(scarf, fabric, rows, 0.67);
+      shell(scarf, sideMat(0x8fe6dd, 0.72, 0.04), rows, 0.72);
       scarf.userData.rest = scarf.quaternion.clone();
       f.tails.push(scarf);
     }
   }
   const head = anchor('Head', 0, 0, 0.016);
+  if (bolt) {
+    for (const s of [-1, 1])
+      piece(head, sphGeo(0.013, 10), mat(c.trim, 0.24, 0.7), [s * 0.09, -0.012, 0.012]);
+  }
   if (shadow) {
-    const hood = sideMat(0x301643);
+    const hood = sideMat(0x3b1c57);
     shell(
       head,
       hood,
       [
-        [-0.071, 0.198, 0.167],
-        [0.087, 0.14, 0.144],
-        [0.222, 0.136, 0.149],
-        [0.292, 0.084, 0.094],
-        [0.317, 0.004, 0.005],
+        [-0.105, 0.196, 0.172],
+        [0.04, 0.164, 0.16],
+        [0.16, 0.152, 0.158],
+        [0.24, 0.122, 0.14],
+        [0.288, 0.072, 0.1],
+        [0.312, 0.02, 0.03],
       ],
-      4.87,
+      4.7,
     ).rotation.y = Math.PI;
-    for (const s of [-1, 1])
+    // The front brim overhangs the brow so the face sits in shadow.
+    shell(head, hood, [
+      [0.222, 0.126, 0.15, 0.012],
+      [0.268, 0.106, 0.146, 0.006],
+      [0.302, 0.056, 0.1],
+      [0.315, 0.012, 0.03],
+    ], 2.3);
+    for (const s of [-1, 1]) {
       strand(
         head,
         hood,
         [
-          [s * 0.139, -0.039, 0.091],
-          [s * 0.104, 0.142, 0.128],
-          [s * 0.077, 0.235, 0.13],
-          [0, 0.282, 0.097],
+          [s * 0.132, -0.07, 0.08],
+          [s * 0.118, 0.09, 0.118],
+          [s * 0.088, 0.212, 0.118],
+          [0, 0.276, 0.082],
         ],
-        0.022,
+        0.013,
       );
+      // Violet trim along the hood opening.
+      strand(
+        head,
+        mat(c.trim, 0.42, 0.18),
+        [
+          [s * 0.14, -0.068, 0.084],
+          [s * 0.126, 0.092, 0.123],
+          [s * 0.096, 0.214, 0.123],
+          [0, 0.281, 0.086],
+        ],
+        0.006,
+      );
+    }
   }
 
+  if (earth) {
+    // Full green beard along the jaw and cheeks.
+    for (let i = -14; i <= 14; i++) {
+      const a = i * 0.09;
+      strand(head, mat(0x1f5530), [
+        [0.09 * Math.sin(a), 0.03, 0.068 * Math.cos(a) + 0.002],
+        [0.096 * Math.sin(a), 0.006, 0.076 * Math.cos(a) + 0.004],
+        [0.074 * Math.sin(a), -0.016, 0.07 * Math.cos(a) + 0.006],
+      ], 0.0115);
+      if (Math.abs(i) < 10)
+        strand(head, mat(0x2a6b3a), [
+          [0.064 * Math.sin(a), -0.006, 0.08 * Math.cos(a) + 0.004],
+          [0.042 * Math.sin(a), -0.02, 0.08 * Math.cos(a) + 0.004],
+          [0.026 * Math.sin(a), -0.036, 0.068 * Math.cos(a) + 0.004],
+        ], 0.0105);
+    }
+  }
   piece(
     head,
     geo('hair-' + id, () => hairMesh(id, c.hair)),
@@ -789,6 +995,7 @@ export function createFighter(element) {
     });
     dress(f);
     batchCostume(f, f.skin);
+    attachAura(f);
     // Batch the remaining magic strands by wrist and material.
     const groups = new Map();
     model.traverse((o) => {
@@ -945,4 +1152,5 @@ export function updateFighter(f, state, t, dt) {
     g.quaternion.copy(g.userData.rest);
     g.rotateX(-0.035 - 0.043 * Math.sin(3 * t + i * 0.4) - move * 0.13);
   });
+  f.animateAura?.(state, t, dt, limb, power);
 }

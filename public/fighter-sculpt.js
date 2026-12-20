@@ -85,7 +85,7 @@ export function sculpt(source, id, female) {
       x = Math.abs(p.getX(i) * unit);
     hidden[i] =
       (y > 1.065 && y < 1.343 && x < 0.14) ||
-      (y > 0.178 && y < 0.407 && x < 0.224) ||
+      (id !== 'terra' && y > 0.178 && y < 0.407 && x < 0.224) ||
       (id !== 'terra' && y < 0.087);
   }
   const kept = [],
@@ -144,113 +144,186 @@ export function torso() {
   return g;
 }
 
-// Tapered bundles with varied strand widths and highlights. Each bundle
-// is baked into the head's batch, never a separate per-strand draw.
+// Hair is a fitted scalp cap plus tapered strand geometry, baked into the
+// head's batch. Shape, part, length and wind follow each fighter's blueprint.
+const HAIR = {
+  inferno: { rx: 0.108, ry: 0.084, rz: 0.12, front: 0.98, back: 2.02, amp: 0.007, freq: [9, 11] },
+  frost: { rx: 0.108, ry: 0.079, rz: 0.117, front: 1.06, back: 2.12, amp: 0.003, freq: [4, 5] },
+  volt: { rx: 0.106, ry: 0.082, rz: 0.116, front: 0.94, back: 2.0, amp: 0.014, freq: [13, 6] },
+  terra: { rx: 0.106, ry: 0.075, rz: 0.113, front: 1.14, back: 2.16, amp: 0.004, freq: [6, 7] },
+  zephyr: { rx: 0.107, ry: 0.08, rz: 0.117, front: 1.04, back: 2.12, amp: 0.003, freq: [4, 5] },
+  umbra: { rx: 0.104, ry: 0.073, rz: 0.111, front: 1.15, back: 2.02, amp: 0.003, freq: [5, 6] },
+};
+
 export function hairMesh(id, color) {
   const pos = [],
     colors = [],
     indices = [];
-  const frost = id === 'frost',
-    wind = id === 'zephyr',
-    earth = id === 'terra',
-    hood = id === 'umbra',
-    short = id === 'inferno' || id === 'volt';
   const base = new T.Color(color);
-  const count = short ? 108 : earth ? 32 : hood ? 48 : 112;
-  for (let i = 0; i < count; i++) {
-    const u = (i + 0.5) / count,
-      a = (u - 0.5) * (hood ? 5.06 : 4.78),
-      s = Math.sin(a),
-      c = -Math.cos(a);
-    const noise = Math.sin(i * 17.17),
-      b = Math.cos(i * 23.67);
-    const radius = short ? Math.sqrt(u) * 0.096 : 0;
-    const x = short ? radius * Math.sin(2.4 * i) : s * 0.107,
-      z = short ? radius * Math.cos(2.4 * i) : c * 0.115;
-    const curl = id === 'inferno';
-    const len = earth
-      ? 0.29 + 0.091 * b
-      : wind
-        ? 0.31 + 0.125 * b
-        : hood
-          ? 0.094 + 0.055 * b
-          : 0.221 + 0.069 * b;
-    const points = short
-      ? [
-          [x, 0.231 - u * 0.045, z],
-          [x - 0.013, 0.263 - u * 0.048, z + 0.013],
-          [x + 0.004, 0.276 - u * 0.046 + noise * 0.009, z + 0.026],
-          [x + 0.022, 0.265 - u * 0.04, z + 0.037],
-        ]
-      : [
-          [s * (frost ? 0.006 : 0.035), 0.269 + 0.008 * b, c * 0.061],
-          [x * 0.82, 0.235 + noise * 0.011, z * 0.83],
-          [x * 1.06, 0.134, z * 1.14],
-          [x * 1.18 + 0.009 * b, 0.032, z * 1.24 - 0.012],
-          [x * (wind ? 1.82 : 1.28) + 0.02 * noise, -len * 0.54, z * 1.39 - 0.045],
-          [x * (wind ? 2.95 : earth ? 2.32 : 1.65) + 0.035 * b, -len, z * 1.5 - 0.097],
-        ];
-    if (id === 'volt') {
-      points.splice(
-        0,
-        4,
-        [x, 0.229 - u * 0.027 + noise * 0.004, z * 0.82],
-        [x + 0.008, 0.25 - u * 0.033, z + 0.009],
-        [x - 0.021, 0.262 - u * 0.032, z + 0.004],
-        [x - 0.028, 0.249 - u * 0.037 + 0.009 * b, z - 0.027],
-      );
-    }
-    if (!short && !hood && i % 4 === 0) {
-      const side = i % 8 === 0 ? 1 : -1;
-      const start = (i / count) * 0.08;
-      points.splice(
-        0,
-        points.length,
-        [side * 0.006, 0.269, 0.062 - start],
-        [side * 0.043, 0.252 + 0.017 * b, 0.099 - start * 0.5],
-        [side * 0.094, 0.212 + 0.012 * noise, 0.106 - start * 0.65],
-        [side * 0.11, 0.131, 0.105 - start],
-        [side * (0.117 + 0.024 * b), -0.021, 0.11 - start],
-        [side * (wind ? 0.242 : 0.168), -len, 0.078 - start],
-      );
-    }
-    if (wind)
-      for (let j = 0; j < points.length; j++) {
-        const t = j / (points.length - 1);
-        // Let the trailing locks stream left while framing the right eye.
-        const drift = points[j][0] > 0 && points[j][2] > 0 ? 0.037 : 0.162 + 0.062 * b;
-        points[j][0] -= t * t * drift;
-        points[j][1] += 0.053 * Math.sin(t * 6 + noise) * t;
+  const cfg = HAIR[id] || HAIR.frost;
+  const cy = 0.212,
+    cz = -0.004;
+  const cap = (x, y, z, l) => {
+    const i = pos.length / 3;
+    pos.push(x, y, z);
+    colors.push(base.r * l, base.g * l, base.b * l);
+    return i;
+  };
+  // 1. Fitted scalp cap. The polar limit is shorter at the front so the cap
+  // stops on the forehead at a clean hairline.
+  const NA = 36,
+    NP = 10;
+  for (let i = 0; i <= NA; i++) {
+    const a = (i / NA) * Math.PI * 2 - Math.PI;
+    const front = (1 - Math.cos(a)) / 2;
+    const maxP = cfg.back + (cfg.front - cfg.back) * Math.pow(front, 1.6);
+    for (let j = 0; j <= NP; j++) {
+      const p = (j / NP) * maxP;
+      const sp = Math.sin(p),
+        cp = Math.cos(p);
+      const bump = 1 + cfg.amp * Math.sin(a * cfg.freq[0] + p * 7) * Math.cos(p * cfg.freq[1] + a * 3);
+      const x = cfg.rx * sp * Math.sin(a) * bump,
+        y = cfg.ry * cp * bump,
+        z = -cfg.rz * sp * Math.cos(a) * bump;
+      cap(x, cy + y, cz + z, 0.7 + 0.32 * cp + 0.06 * Math.sin(a * 5 + j));
+      if (i && j) {
+        const n = i * (NP + 1) + j,
+          m = n - (NP + 1);
+        indices.push(m - 1, m, n, m - 1, n, n - 1);
       }
+    }
+  }
+  function addStrand(points, radius, sides = 4, steps = 10, light = 1, taper = 3) {
     const path = new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)));
-    const steps = short ? 8 : 13,
-      sides = earth ? 7 : 4;
     const frames = path.computeFrenetFrames(steps, false);
+    const start = pos.length / 3;
     for (let j = 0; j <= steps; j++) {
       const t = j / steps,
         p = path.getPointAt(t);
-      if (curl) {
-        p.x += 0.009 * Math.sin(t * 10 + i);
-        p.z += 0.01 * Math.cos(t * 10 + i);
-      } else if (!short) p.x += 0.012 * Math.sin(t * 9 + b) * t;
-      const r =
-        (earth ? 0.013 : short ? 0.0045 : 0.0049) * (1 + 0.22 * noise) * (1 - 0.97 * t ** (earth ? 10 : 3));
-      const start = pos.length / 3;
+      const r = radius * (1 - 0.97 * Math.pow(t, taper));
       for (let l = 0; l < sides; l++) {
-        const theta = (l * 2 * Math.PI) / sides + (earth ? j * 0.47 : 0);
+        const theta = (l * 2 * Math.PI) / sides;
         const v = p
           .clone()
           .addScaledVector(frames.normals[j], r * Math.sin(theta))
           .addScaledVector(frames.binormals[j], r * Math.cos(theta));
-        pos.push(...v.toArray());
-        const light = (0.79 + 0.31 * b + 0.16 * Math.cos(theta)) * (earth ? 1.65 : curl ? 3 : 1);
-        colors.push(base.r * light, base.g * light, base.b * light);
+        pos.push(v.x, v.y, v.z);
+        const k = light * (0.82 + 0.2 * Math.cos(theta));
+        colors.push(base.r * k, base.g * k, base.b * k);
         if (j) {
-          const n = start + l,
-            m = start + ((l + 1) % sides);
+          const n = start + j * sides + l,
+            m = start + j * sides + ((l + 1) % sides);
           indices.push(n - sides, m - sides, m, n - sides, m, n);
         }
       }
+    }
+  }
+  // Point on the cap for a given azimuth and polar angle.
+  function onCap(a, p) {
+    const sp = Math.sin(p);
+    return new T.Vector3(cfg.rx * sp * Math.sin(a), cy + cfg.ry * Math.cos(p), cz - cfg.rz * sp * Math.cos(a));
+  }
+  if (id === 'inferno') {
+    // Short, very tight brown curls: short looping clumps over the cap.
+    const count = 120;
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.39996,
+        p = Math.sqrt((i + 0.5) / count) * 1.16;
+      const b = onCap(a, p);
+      const n = b.clone().sub(new T.Vector3(0, cy, cz)).normalize();
+      const side = new T.Vector3(-Math.sin(a), 0, Math.cos(a));
+      const up = new T.Vector3(0, 1, 0);
+      const pts = [];
+      for (let k = 0; k < 5; k++) {
+        const t = k / 4;
+        pts.push(
+          b.clone()
+            .addScaledVector(n, 0.012 * t + 0.004)
+            .addScaledVector(side, 0.013 * Math.sin(t * 5.6 + i * 1.7))
+            .addScaledVector(up, 0.008 * Math.sin(t * 4.2 + i)),
+        );
+      }
+      addStrand(pts, 0.0078 * (0.85 + 0.3 * Math.sin(i * 3.1) ** 2), 5, 7, 1.22 * (0.9 + 0.25 * Math.cos(p)), 2.2);
+    }
+  } else if (id === 'volt') {
+    // Short spiky black hair: tapered spikes leaning forward and out.
+    const count = 150;
+    for (let i = 0; i < count; i++) {
+      const a = ((i * 2.39996) % (Math.PI * 2)) - Math.PI,
+        p = 0.46 + 0.68 * ((i * 0.618) % 1);
+      const b = onCap(a, p);
+      const n = b.clone().sub(new T.Vector3(0, cy, cz)).normalize();
+      const len = 0.03 + 0.024 * Math.sin(i * 1.93) ** 2;
+      const up = new T.Vector3(0, 0.025, 0);
+      const forward = new T.Vector3(0, 0, b.z > 0 ? 0.03 : 0.012);
+      addStrand(
+        [b.clone(), b.clone().addScaledVector(n, len * 0.55).add(up.clone().multiplyScalar(0.4)).add(forward.clone().multiplyScalar(0.4)), b.clone().addScaledVector(n, len).add(up).add(forward)],
+        0.0115,
+        4,
+        5,
+        1.05 + 0.2 * Math.cos(p),
+        1.6,
+      );
+    }
+  } else if (id === 'terra') {
+    // Thick green dreadlocks tied back from the crown, framing the face.
+    for (let i = 0; i < 34; i++) {
+      const side = i % 2 ? 1 : -1,
+        u = (i / 2 + 0.5) / 17;
+      const a = side * (1.05 + u * 1.72),
+        len = 0.17 + 0.05 * Math.sin(i * 2.7);
+      const front = Math.max(0, -Math.cos(a));
+      const p0 = onCap(a, 0.36);
+      const p1 = onCap(a, 0.95);
+      const p2 = new T.Vector3(side * (0.102 + 0.045 * front + 0.012 * u), 0.12, cz - Math.cos(a) * (0.114 + 0.008 * front));
+      const p3 = new T.Vector3(p2.x * 1.1 + 0.014 * Math.sin(i), -0.06, p2.z + 0.008);
+      const p4 = new T.Vector3(p2.x * 1.16 + 0.022 * Math.sin(i * 1.7), -len, p2.z + 0.012 + 0.01 * Math.sin(i));
+      addStrand([p0, p1, p2, p3, p4], 0.0118 * (0.9 + 0.2 * Math.abs(Math.sin(i * 1.3))), 7, 11, 1.28 + 0.1 * Math.cos(i), 6);
+    }
+  } else if (id === 'umbra') {
+    // Dark bangs under the hood; the hood hides the rest.
+    for (let i = 0; i < 28; i++) {
+      const a = Math.PI + ((i + 0.5) / 28 - 0.5) * 3.0;
+      const b = onCap(a, 0.86);
+      const f = Math.cos(i * 2.1);
+      addStrand(
+        [b, new T.Vector3(b.x * 1.02, 0.222, Math.max(b.z, 0.07)), new T.Vector3(b.x * 0.98 + 0.01 * f, 0.175 + 0.03 * Math.abs(Math.sin(i)), 0.083 + 0.012 * f)],
+        0.008,
+        4,
+        6,
+        1.0,
+        1.8,
+      );
+    }
+  } else {
+    // Frost and Zephyr: very long straight silver-white hair, parted near
+    // the centre, falling around the face and streaming with the wind.
+    const wind = id === 'zephyr',
+      count = wind ? 108 : 96;
+    for (let i = 0; i < count; i++) {
+      const u = (i + 0.5) / count,
+        a = (u - 0.5) * 4.95,
+        sx = Math.sin(a),
+        cz2 = -Math.cos(a),
+        b = Math.cos(i * 23.67),
+        noise = Math.sin(i * 17.17);
+      const front = Math.max(0, cz2);
+      const lax = 0.108 + 0.05 * front;
+      const len = (wind ? 0.36 : 0.31) + (wind ? 0.1 : 0.06) * b;
+      const drift = wind ? (front > 0.55 ? -0.035 : -0.13 - 0.09 * b) : -0.03 - 0.025 * b;
+      const p0 = new T.Vector3(sx * 0.012, 0.283, cz2 * 0.016 - 0.004);
+      const p1 = new T.Vector3(sx * 0.085, 0.258, cz2 * 0.09);
+      const p2 = new T.Vector3(sx * 0.108, 0.185, cz2 * 0.113);
+      const p3 = new T.Vector3(sx * lax, 0.055, cz2 * (front > 0 ? 0.088 : 0.116));
+      const px = sx * (lax + 0.012) + drift * 0.35,
+        pz = cz2 * 0.105 - 0.022;
+      const p4 = new T.Vector3(px, -len * 0.55, pz);
+      const p5 = new T.Vector3(
+        sx * (lax + 0.028) + drift + (wind ? 0.03 * noise : 0),
+        -len - (wind ? 0.2 : 0.09),
+        pz - 0.03 + (wind ? 0.035 * Math.sin(i * 1.4) : 0.012 * b),
+      );
+      addStrand([p0, p1, p2, p3, p4, p5], (wind ? 0.0052 : 0.0056) * (0.9 + 0.2 * Math.abs(noise)), 4, 14, 1.06 + 0.16 * b, 3.4);
     }
   }
   const g = new T.BufferGeometry();
