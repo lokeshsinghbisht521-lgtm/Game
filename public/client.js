@@ -296,6 +296,13 @@ function selectWarrior(index){
   }
 }
 
+$('#character-grid').addEventListener('keydown',event=>{
+  const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-2,ArrowDown:2}[event.key];
+  if(!step)return;
+  event.preventDefault();
+  const cards=Array.from(event.currentTarget.children);
+  cards[(cards.indexOf(event.target)+step+cards.length)%cards.length].focus();
+});
 function openSelect(nextMode){
   $('#begin').hidden=nextMode==='roster';
   $('#room-row').classList.add('hidden');
@@ -313,12 +320,13 @@ function openSelect(nextMode){
     b.className='character';
     b.style.setProperty('--c',e.hex);
     b.setAttribute('aria-label',e.name+', '+e.style);
-    b.innerHTML='<span class="sigil">'+sigilMarkup(e.id)+'</span><span class="pick-badge"></span>'+
-      '<b class="card-name">'+e.name+'</b><span class="card-title">'+e.title+'</span>'+
+    b.innerHTML='<img src="/assets/portraits/'+e.id+'.webp" alt=""><span class="sigil">'+sigilMarkup(e.id)+'</span><span class="pick-badge"></span>'+
+      '<b class="card-name">'+e.name+'</b><span class="card-title">'+['Fire','Ice','Lightning','Earth','Wind','Shadow'][i]+'</span>'+
       '<span class="card-stats">'+statBar('PWR',e.damage/14,e.hex)+statBar('SPD',e.speed/5.8,e.hex)+statBar('GRD',e.armor/5+.12,e.hex)+'</span>';
     b.addEventListener('click',()=>selectWarrior(i));
     grid.append(b);
   });
+  grid.children[selected[0]].focus({preventScroll:true});
   refreshCharacterCards();
   const first=grid.querySelector('.character');
   if(first)first.focus({preventScroll:true});
@@ -381,7 +389,7 @@ function animate(now) {
   const dt = Math.min(0.05, (now - last) / 1000 || 0);
   last = now;
   frame++;
-  if (!$('#menu').classList.contains('hidden')) {requestAnimationFrame(animate);return;}
+  if (!$('#menu').classList.contains('hidden') || !$('#select').classList.contains('hidden')) {requestAnimationFrame(animate);return;}
   if (mode === 'online' && !onlineInputSuspended) sendOnlineInput();
   if (mode === 'local' || mode === 'training') {
     accumulator += dt;
