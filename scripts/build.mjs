@@ -40,4 +40,7 @@ if (!result.success) {
 
 await cp(resolve(app, "public"), resolve(dist, "client"), { recursive: true });
 
+// Browser and room run the same import-free rules.
+await cp(resolve(app, "src/logic.js"), resolve(dist, "client/combat.js"));
+
 console.log("built dist/worker/index.js + dist/client/");

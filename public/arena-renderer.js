@@ -13,6 +13,7 @@ const IDS = ['inferno', 'frost', 'volt', 'terra', 'zephyr', 'umbra'];
 const GROUND_Y = -0.585;
 
 export function createArenaRenderer(canvas) {
+  const reduceFlash = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const surface = document.createElement('canvas');
   surface.id = 'enhanced-scene';
   Object.assign(surface.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block', pointerEvents: 'none', zIndex: '1' });
@@ -384,11 +385,16 @@ export function createArenaRenderer(canvas) {
       const air = Math.max(0, f.y || 0);
       c.root.position.set(f.x ?? (i ? 3.4 : -3.4), GROUND_Y + air, f.z ?? 0);
       const other = list[1 - i] || { x: (f.x ?? 0) + (f.facing || (i ? -1 : 1)), z: f.z ?? 0 };
-      const dx = (other.x ?? 0) - (f.x ?? 0);
-      const dz = (other.z ?? 0) - (f.z ?? 0);
-      if (Math.abs(dx) + Math.abs(dz) > 0.05) c.root.rotation.y = Math.atan2(dx, dz) - Math.sign(dx || 1) * 0.34;
+      const dx = f.dirX ?? ((other.x ?? 0) - (f.x ?? 0));
+      const dz = f.dirZ ?? ((other.z ?? 0) - (f.z ?? 0));
+      if (Math.abs(dx) + Math.abs(dz) > 0.05) c.root.rotation.y = Math.atan2(dx, dz) - Math.sign(dx || 1) * (f.move ? 0 : 0.22);
       else c.root.rotation.y = (f.facing || (i ? -1 : 1)) > 0 ? Math.PI / 2 - 0.34 : -Math.PI / 2 + 0.34;
-      updateFighter(c, f, elapsed, dt);
+      if (!f.frozen || !c.wasFrozen) {
+        // Knockback velocity moves the root, never the locomotion cycle.
+        const pose = f.stun || f.blockstun ? { ...f, vx: 0, vz: 0 } : f;
+        updateFighter(c, pose, elapsed, f.frozen ? 0 : dt);
+      }
+      c.wasFrozen = f.frozen && c.ready;
       contacts[i].position.set(c.root.position.x, GROUND_Y + 0.02, c.root.position.z);
       const spread = 1 - Math.min(0.55, air * 0.3);
       contacts[i].scale.set(spread, spread, 1);
@@ -410,7 +416,7 @@ export function createArenaRenderer(canvas) {
       light.intensity = THREE.MathUtils.lerp(light.intensity, targetIntensity, 1 - Math.exp(-6 * dt));
 
       // Hit sparks: fire once when flash rises.
-      if ((f.flash || 0) > 0 && fighterState[i].prevFlash <= 0) {
+      if (!reduceFlash && (f.flash || 0) > 0 && fighterState[i].prevFlash <= 0) {
         spawnImpact(c.root.position.x, GROUND_Y + 2.3, c.root.position.z, f.element, 'hit');
       }
       fighterState[i].prevFlash = f.flash || 0;
@@ -434,7 +440,7 @@ export function createArenaRenderer(canvas) {
       item.core.material = orbMats[idx];
       item.shell.material = shells[idx];
       item.trail.material = trails[idx];
-      item.group.position.set(p.x, GROUND_Y + 2.05, p.z);
+      item.group.position.set(p.x, GROUND_Y + (p.y ?? 2.05), p.z);
       item.group.rotation.y = Math.atan2(p.vx, p.vz);
       const pulse = 1 + Math.sin(elapsed * 16 + i) * 0.1;
       item.core.scale.setScalar(0.22 * pulse);
@@ -466,13 +472,18 @@ export function createArenaRenderer(canvas) {
         if (!item) continue;
         const life = THREE.MathUtils.clamp((e.life ?? 8) / 8, 0, 1);
         item.group.visible = true;
-        item.group.position.set(e.x, GROUND_Y + 0.14, e.z);
-        item.ring.material.color.set(ELEMENT_COLORS[idx]);
-        item.flash.material.color.set(ELEMENT_COLORS[idx]);
-        item.ring.scale.setScalar(0.4 + (1 - life) * 0.7);
+        const blocked = e.kind === 'block';
+        item.group.position.set(e.x, GROUND_Y + (e.y ?? 0.14), e.z);
+        item.ring.rotation.x = blocked ? 0 : Math.PI / 2;
+        // A parry ring should remain readable between overlapping forearms.
+        item.ring.material.depthTest = !blocked;
+        item.ring.renderOrder = blocked ? 2 : 0;
+        item.ring.material.color.set(blocked ? 0xcafaff : ELEMENT_COLORS[idx]);
+        item.flash.material.color.set(blocked ? 0x71eaff : ELEMENT_COLORS[idx]);
+        item.ring.scale.setScalar((blocked ? 1.55 : 0.4) + (1 - life) * 0.7);
         item.ring.material.opacity = life * 0.6;
-        item.flash.scale.setScalar(0.5 + (1 - life) * 0.8);
-        item.flash.material.opacity = life * 0.4;
+        item.flash.scale.setScalar((blocked ? 1.6 : 0.5) + (1 - life) * 0.8);
+        item.flash.material.opacity = reduceFlash ? 0 : life * (blocked ? 0.38 : 0.4);
       }
     }
     for (let i = 0; i < impactPool.length; i++) {

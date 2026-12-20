@@ -1,3 +1,4 @@
+import {setup, applyAction} from './combat.js';
 /* ELEMENTAL CLASH — native WebGL2 renderer + local and room-based combat. */
 const $ = (s) => document.querySelector(s);
 const canvas = $('#scene');
@@ -172,178 +173,87 @@ let arenaRenderer=null; import('./arena-renderer.js').then(m=>m.createArenaRende
 function renderScene(t, fighters, projectiles=[], effects=[], delta=1/60){if(arenaRenderer){arenaRenderer.render(t,fighters,projectiles,effects,cameraYaw,delta);return;}if(!gl||!program)return;const dpr=Math.min(devicePixelRatio||1,innerWidth<700?1.25:1.65),w=Math.floor(innerWidth*dpr),h=Math.floor(innerHeight*dpr);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const aspect=w/h,fov=innerWidth<700?Math.PI/3:Math.PI/4;const minX=fighters.length?Math.min(...fighters.map(f=>f.x??0)):-3.4,maxX=fighters.length?Math.max(...fighters.map(f=>f.x??0)):3.4;const centerX=(minX+maxX)*.5,centerZ=fighters.length?fighters.reduce((sum,f)=>sum+(f.z??0),0)/fighters.length:0;const spanX=maxX-minX+6;const distance=Math.max(16,spanX/(2*Math.tan(fov*.5)*aspect));eye=[centerX+Math.sin(cameraYaw)*distance*.05,.3+distance*.42,centerZ+distance];const proj=perspective(fov,aspect,.1,100),view=lookAt(eye,[centerX,.3,centerZ],[0,1,0]);vp=mul(proj,view);batches.clear();gl.useProgram(program);gl.uniformMatrix4fv(loc.uVP,false,new Float32Array(vp));gl.uniform3fv(loc.uEye,new Float32Array(eye));drawArena(t);fighters.forEach((f,i)=>drawFighter(f,i,t));for(const p of projectiles){const e=byId(p.element);draw('sphere',compose(p.x,.8,p.z,.19,.19,.19,t*4),e.accent,e.color.map(v=>v*.9));draw('torus',compose(p.x,.8,p.z,.32,.025,.32,t*4),e.color,e.color);draw('sphere',compose(p.x-p.vx*.035,.8,p.z-p.vz*.035,.12,.12,.12,t*4),e.color,e.color.map(v=>v*.7));draw('sphere',compose(p.x-p.vx*.07,.8,p.z-p.vz*.07,.07,.07,.07,t*4),e.color,e.color.map(v=>v*.45));}for(const e of effects){const el=byId(e.element);const life=e.life??8;const radius=e.kind==='ultimate'?Math.max(.4,(24-life)*.18):Math.max(.25,(8-life)*.16);if(!reducedMotion||e.kind!=='ultimate')draw('torus',compose(e.x,.12,e.z,radius,.05,radius,t*.3),el.color,el.color);}flushBatches();}
 
 // ---------- Local simulation ----------
-const newFighterLocal=(id,element,x,facing)=>({id,element,x,z:0,y:0,vx:0,vz:0,vy:0,hp:100,energy:0,attackCd:0,skillCd:0,dashCd:0,jumpCd:0,heavyCd:0,awaken:0,slow:0,stun:0,attackPose:0,heavyPose:0,landing:0,boost:0,grounded:true,attackFacing:facing,attackHit:false,facing,guard:false,flash:0});
-function newLocal(training=false){return {tick:0,time:0,training,fighters:[newFighterLocal('p1',ELEMENTS[selected[0]].id,-3.4,1),newFighterLocal('p2',ELEMENTS[selected[1]].id,3.4,-1)],projectiles:[],effects:[],over:false,winner:null};}
 const controls=[{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',attack:'KeyF',skill:'KeyG',dash:'ShiftLeft',guard:'KeyH',ult:'KeyR',jump:'Space',heavy:'KeyQ'},{up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',attack:'KeyJ',skill:'KeyK',dash:'KeyL',guard:'KeyI',ult:'KeyU',jump:'Enter',heavy:'KeyO'}];
 function keyControl(c,index=0){const gp=navigator.getGamepads?.()[index]??null;const was=gamepadPrev[index]??{};const down=(i)=>Boolean(gp?.buttons?.[i]?.pressed);const pulse={attack:down(0)&&!was.attack,skill:down(1)&&!was.skill,dash:down(2)&&!was.dash,ult:down(3)&&!was.ult,jump:down(7)&&!was.jump,heavy:down(5)&&!was.heavy};gamepadPrev[index]={attack:down(0),skill:down(1),dash:down(2),ult:down(3),jump:down(7),heavy:down(5)};const ax=gp?.axes?.[0]??0,ay=gp?.axes?.[1]??0;const mx=Math.max(-1,Math.min(1,(keys.has(c.right)?1:0)-(keys.has(c.left)?1:0)+(Math.abs(ax)>.18?ax:0)));const mz=Math.max(-1,Math.min(1,(keys.has(c.down)?1:0)-(keys.has(c.up)?1:0)+(Math.abs(ay)>.18?ay:0)));const attackHeld=keys.has(c.attack)||down(0),skillHeld=keys.has(c.skill)||down(1),dashHeld=keys.has(c.dash)||down(2),ultHeld=keys.has(c.ult)||down(3),jumpHeld=keys.has(c.jump)||down(7),heavyHeld=keys.has(c.heavy)||down(5);return {mx,mz,attack:pressed.has(c.attack)||pulse.attack,skill:pressed.has(c.skill)||pulse.skill,dash:pressed.has(c.dash)||pulse.dash,guard:keys.has(c.guard)||down(4),ult:pressed.has(c.ult)||pulse.ult,jump:pressed.has(c.jump)||pulse.jump,heavy:pressed.has(c.heavy)||pulse.heavy,attackHeld,skillHeld,dashHeld,ultHeld,jumpHeld,heavyHeld};}
-const PHYS={gravity:20,jump:6.6,groundAccel:30,airAccel:8,airControl:.55,groundFriction:11,airFriction:.6,dash:2.9,jumpCooldown:.3,heavyCooldown:.9,heavyPose:12,lightRange:2.2,heavyRange:2.6};
-function separateLocalPair(fighters){const [a,b]=fighters;if(!a||!b)return;if(Math.abs((a.y??0)-(b.y??0))>1.3)return;const dx=b.x-a.x,dz=b.z-a.z,distance=Math.hypot(dx,dz),gap=1.55;if(distance>=gap)return;const nx=distance>1e-6?dx/distance:1,nz=distance>1e-6?dz/distance:0,correction=(gap-distance)/2;for(let i=0;i<2;i++){const f=fighters[i],direction=i?1:-1;f.x=Math.max(-8.5,Math.min(8.5,f.x+direction*nx*correction));f.z=Math.max(-5.2,Math.min(5.2,f.z+direction*nz*correction));}}
-function hitLocal(attacker,target,damage,heavy=false){
-  const guard=Boolean(target.guard)&&!heavy;
-  const armor=byId(target.element).armor;
-  const dealt=Math.max(1,Math.round(damage*(target.guard?(heavy?.45:.28):1)-armor));
-  target.hp=Math.max(0,target.hp-dealt);
-  target.energy=Math.min(100,target.energy+(target.guard?2:5));
-  target.stun=guard?0:(heavy?.45:.25);
-  target.flash=.3;
-  const dx=target.x-attacker.x,dz=target.z-attacker.z,length=Math.hypot(dx,dz)||1,force=target.guard?.28:1;
-  target.vx=(target.vx??0)+dx/length*(heavy?9.5:5.5)*force;
-  target.vz=(target.vz??0)+dz/length*(heavy?9.5:5.5)*force;
-  target.boost=Math.max(target.boost??0,heavy?.3:.16);
-  if(heavy&&!target.guard){
-    target.vy=Math.max(target.vy??0,5.2);
-    target.y=Math.max(target.y??0,.02);
-    target.grounded=false;
-  }
-  return dealt;
-}
-function localStep(dt){
-  if(!local||local.over)return;
-  const s=local;
-  s.time=(s.time??0)+dt;
-  s.tick=Math.floor(s.time*20);
-  for(let i=0;i<2;i++){
-    const f=s.fighters[i],c=controls[i];
-    let inp=keyControl(c,i);
-    if(s.training&&i===1){
-      const enemy=s.fighters[0],dx=enemy.x-f.x,dz=enemy.z-f.z,dist=Math.hypot(dx,dz)||1;
-      inp={mx:Math.abs(dx)>1.8?dx/dist:0,mz:Math.abs(dz)>.8?dz/dist:0,attack:dist<2.0&&s.tick%30===0,skill:dist>2.5&&dist<7&&s.tick%100===0,dash:dist>5&&s.tick%130===0,guard:false,ult:false,jump:false,heavy:dist<2.1&&s.tick%80===0};
-    }
-    const el=byId(f.element),other=s.fighters[1-i],distance=Math.hypot(other.x-f.x,other.z-f.z);
-    f.guard=inp.guard;
-    f.attackCd=Math.max(0,f.attackCd-dt);
-    f.skillCd=Math.max(0,f.skillCd-dt);
-    f.dashCd=Math.max(0,f.dashCd-dt);
-    f.jumpCd=Math.max(0,(f.jumpCd??0)-dt);
-    f.heavyCd=Math.max(0,(f.heavyCd??0)-dt);
-    f.awaken=Math.max(0,(f.awaken??0)-dt);
-    f.slow=Math.max(0,(f.slow??0)-dt);
-    f.stun=Math.max(0,(f.stun??0)-dt);
-    f.attackPose=Math.max(0,(f.attackPose??0)-dt*20);
-    f.heavyPose=Math.max(0,(f.heavyPose??0)-dt*20);
-    f.landing=Math.max(0,(f.landing??0)-dt);
-    f.boost=Math.max(0,(f.boost??0)-dt);
-    f.flash=Math.max(0,f.flash-dt);
-    f.y=Math.max(0,f.y??0);
-    f.vy=f.vy??0;
-    f.grounded=f.y<=0.0001;
-    const mag=Math.hypot(inp.mx,inp.mz),moving=mag>.02,nx=moving?inp.mx/mag:0,nz=moving?inp.mz/mag:0;
-    if(moving)f.facing=inp.mx>=0?1:-1;
-    const commit=(f.heavyPose??0)>0?.42:1;
-    const speed=el.speed*(f.element==='zephyr'?1.08:1)*(f.slow>0?.58:1)*(f.awaken>0?1.18:1)*commit;
-    if(f.stun===0){
-      if(inp.dash&&f.dashCd===0){
-        f.dashCd=.9;
-        f.energy=Math.min(100,f.energy+5);
-        f.boost=.24;
-        f.vx=(moving?nx:f.facing)*speed*PHYS.dash;
-        f.vz=(moving?nz:0)*speed*PHYS.dash;
-      }else if(!(f.boost>0)){
-        if(moving){
-          const k=1-Math.exp(-(f.grounded?PHYS.groundAccel:PHYS.airAccel*PHYS.airControl)*dt);
-          f.vx+=(nx*speed-f.vx)*k;
-          f.vz+=(nz*speed-f.vz)*k;
-        }else{
-          const k=Math.exp(-(f.grounded?PHYS.groundFriction:PHYS.airFriction)*dt);
-          f.vx*=k;
-          f.vz*=k;
-        }
-      }
-      if(inp.jump&&f.grounded&&f.jumpCd===0&&!(f.heavyPose>0)){
-        f.vy=PHYS.jump;
-        f.grounded=false;
-        f.jumpCd=PHYS.jumpCooldown;
-        f.energy=Math.min(100,f.energy+4);
-      }
-    }else{
-      const k=f.grounded?.88:.97;
-      f.vx*=k;
-      f.vz*=k;
-    }
-    if(inp.heavy&&f.heavyCd===0&&f.stun===0){
-      f.heavyCd=PHYS.heavyCooldown;
-      f.heavyPose=PHYS.heavyPose;
-      f.energy=Math.min(100,f.energy+10);
-      if(!f.grounded){f.vy=-13;f.boost=.3;}
-      if(distance<PHYS.heavyRange&&Math.abs(f.y-other.y)<1.5){
-        hitLocal(f,other,el.damage*1.85*(f.awaken>0?1.25:1),true);
-        s.effects.push({kind:'slash',x:(f.x+other.x)/2,z:(f.z+other.z)/2,element:f.element,life:8});
-        shake=.2;
-      }
-    }
-    if(inp.attack&&f.attackCd===0&&f.stun===0){
-      f.attackCd=.7;
-      f.attackPose=7;
-      f.energy=Math.min(100,f.energy+8);
-      if(distance<PHYS.lightRange&&Math.abs(f.y-other.y)<1.5&&!(f.heavyPose>0)){
-        hitLocal(f,other,el.damage*(f.awaken>0?1.25:1),false);
-        s.effects.push({kind:'slash',x:(f.x+other.x)/2,z:(f.z+other.z)/2,element:f.element,life:8});
-        shake=.12;
-      }
-    }
-    if(inp.skill&&f.skillCd===0&&f.energy>=18){
-      f.skillCd=3.8;
-      f.energy-=18;
-      const dx=other.x-f.x,dz=other.z-f.z,l=Math.hypot(dx,dz)||1;
-      s.projectiles.push({owner:f.id,element:f.element,x:f.x,z:f.z,vx:dx/l*11,vz:dz/l*11,life:1.7,damage:el.skillDamage*(f.awaken>0?1.2:1)});
-    }
-    if(inp.ult&&f.energy>=100){
-      f.energy=0;
-      f.awaken=4;
-      s.effects.push({kind:'ultimate',owner:f.id,x:f.x,z:f.z,element:f.element,life:24});
-      if(distance<4.2){
-        hitLocal(f,other,30,true);
-        other.stun=other.guard?0:.35;
-        other.flash=.35;
-        shake=.3;
-      }
-    }
-    if(!f.grounded){
-      f.vy-=PHYS.gravity*dt;
-      f.y+=f.vy*dt;
-      if(f.y<=0){
-        const impact=f.vy;
-        f.y=0;
-        f.vy=0;
-        f.grounded=true;
-        f.landing=.22;
-        if(impact<-9)f.stun=Math.max(f.stun,7);
-      }
-    }
-    f.x+=f.vx*dt;
-    f.z+=f.vz*dt;
-    if(f.x<-8.5||f.x>8.5){f.x=Math.max(-8.5,Math.min(8.5,f.x));f.vx*=-.18;}
-    if(f.z<-5.2||f.z>5.2){f.z=Math.max(-5.2,Math.min(5.2,f.z));f.vz*=-.18;}
-  }
-  separateLocalPair(s.fighters);
-  for(const p of s.projectiles){
-    p.x+=p.vx*dt;
-    p.z+=p.vz*dt;
-    p.life-=dt;
-    const target=s.fighters.find(f=>f.id!==p.owner);
-    if(target&&Math.hypot(target.x-p.x,target.z-p.z)<.8&&(target.y??0)<1.2&&p.life>0){
-      hitLocal({x:p.x-(p.vx||0)*.1,z:p.z-(p.vz||0)*.1},target,p.damage,false);
-      if(p.element==='frost')target.slow=1;
-      if(p.element==='umbra'){
-        target.energy=Math.max(0,target.energy-8);
-        const owner=s.fighters.find(f=>f.id===p.owner);
-        if(owner)owner.energy=Math.min(100,owner.energy+8);
-      }
-      p.life=0;
-      shake=.14;
-    }
-  }
-  s.projectiles=s.projectiles.filter(p=>p.life>0);
-  s.effects=s.effects.map(e=>({...e,life:e.life-dt*20})).filter(e=>e.life>0);
-  const dead=s.fighters.find(f=>f.hp<=0);
-  if(dead){s.over=true;s.winner=s.fighters.find(f=>f.id!==dead.id)?.id;}
-  else if(s.tick>=1980){s.over=true;s.winner=s.fighters[0].hp===s.fighters[1].hp?null:s.fighters[0].hp>s.fighters[1].hp?'p1':'p2';}
-  if(s.over){$('#result-title').textContent=s.winner===null?'DRAW':s.winner==='p1'?'PLAYER 1 WINS':'PLAYER 2 WINS';$('#result-sub').textContent='THE ELEMENTS HAVE CHOSEN THEIR CHAMPION';$('#result').classList.add('show');}
+let lastImpact = -1;
+function newLocal(training = false) {
+  lastImpact = -1;
+  accumulator = 0;
   pressed.clear();
+  let state = setup(['p1', 'p2']);
+  for (const [i, f] of state.fighters.entries()) {
+    state = applyAction(state, f.id, { type: 'select', element: ELEMENTS[selected[i]].id });
+  }
+  return { ...state, training };
 }
 
+function trainingInput(state) {
+  const [enemy, bot] = state.fighters;
+  const dx = enemy.x - bot.x,
+    dz = enemy.z - bot.z,
+    d = Math.hypot(dx, dz) || 1;
+  const frame = state.tick * 3 + (state.subTick || 0);
+  return {
+    mx: d > 1.86 ? dx / d : 0,
+    mz: d > 1.86 ? dz / d : 0,
+    attack: d < 2.1 && frame % 90 === 0,
+    heavy: d < 2.3 && frame % 240 === 0,
+    skill: d > 2.5 && d < 7 && frame % 300 === 0,
+    dash: d > 5 && frame % 390 === 0,
+  };
+}
+
+function localStep() {
+  if (!local || local.phase === 'over') return;
+  for (let i = 0; i < 2; i++) {
+    const c = keyControl(controls[i], i);
+    const input =
+      local.training && i === 1
+        ? trainingInput(local)
+        : {
+            mx: c.mx,
+            mz: c.mz,
+            guard: c.guard,
+            attack: c.attack || c.attackHeld,
+            skill: c.skill || c.skillHeld,
+            heavy: c.heavy || c.heavyHeld,
+            dash: c.dash || c.dashHeld,
+            ultimate: c.ult || c.ultHeld,
+            jump: c.jump || c.jumpHeld,
+          };
+    local = applyAction(local, local.fighters[i].id, { type: 'input', input });
+  }
+  pressed.clear();
+  local = applyAction(local, '__server__', { type: 'tick', frames: 1 });
+  if (local.phase === 'over') {
+    local.over = true;
+    $('#result-title').textContent = local.draw
+      ? 'DRAW'
+      : local.winner === 'p1'
+        ? 'PLAYER 1 WINS'
+        : 'PLAYER 2 WINS';
+    $('#result-sub').textContent = 'THE ELEMENTS HAVE CHOSEN THEIR CHAMPION';
+    $('#result').classList.add('show');
+  }
+}
+
+// Gate audiovisual cues on contact, including repeated online snapshots.
+function feedback(view) {
+  let newest = lastImpact;
+  for (const event of view.effects ?? []) {
+    if (!(event.frame > lastImpact)) continue;
+    newest = Math.max(newest, event.frame);
+    const block = event.kind === 'block';
+    if (!reducedMotion) shake = Math.max(shake, block ? 0.054 : event.strong ? 0.145 : 0.098);
+    playCue(
+      block ? 'guard' : event.strong ? 'ultimate' : 'hit',
+      ELEMENTS.findIndex((e) => e.id === event.element),
+    );
+  }
+  lastImpact = newest;
+}
 // ---------- Menus, networking and input ----------
-function playCue(kind,elementIndex=0){try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;audioContext??=new Audio();if(audioContext.state==='suspended')audioContext.resume();const osc=audioContext.createOscillator(),gain=audioContext.createGain();const e=ELEMENTS[elementIndex]||ELEMENTS[0];const base=[110,220,330,165,440,130][elementIndex]||220;osc.type=kind==='ultimate'?'sawtooth':kind==='hit'?'triangle':'sine';osc.frequency.setValueAtTime(base*(kind==='hit'?1.7:1),audioContext.currentTime);osc.frequency.exponentialRampToValueAtTime(Math.max(55,base*.55),audioContext.currentTime+.16);gain.gain.setValueAtTime(.0001,audioContext.currentTime);gain.gain.exponentialRampToValueAtTime(kind==='ultimate'?.12:.055,audioContext.currentTime+.012);gain.gain.exponentialRampToValueAtTime(.0001,audioContext.currentTime+(kind==='ultimate'?.48:.18));osc.connect(gain);gain.connect(audioContext.destination);osc.start();osc.stop(audioContext.currentTime+(kind==='ultimate'?.5:.2));}catch{}}
+function playCue(kind,elementIndex=0){try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;audioContext??=new Audio();if(audioContext.state==='suspended')audioContext.resume();const osc=audioContext.createOscillator(),gain=audioContext.createGain();const e=ELEMENTS[elementIndex]||ELEMENTS[0];const base=[110,220,330,165,440,130][elementIndex]||220;osc.type=kind==='ultimate'?'sawtooth':kind==='hit'?'triangle':'sine';osc.frequency.setValueAtTime(kind==='guard'?660:base*(kind==='hit'?1.7:1),audioContext.currentTime);osc.frequency.exponentialRampToValueAtTime(Math.max(55,base*.55),audioContext.currentTime+.16);gain.gain.setValueAtTime(.0001,audioContext.currentTime);gain.gain.exponentialRampToValueAtTime(kind==='ultimate'?.12:.055,audioContext.currentTime+.012);gain.gain.exponentialRampToValueAtTime(.0001,audioContext.currentTime+(kind==='ultimate'?.48:.18));osc.connect(gain);gain.connect(audioContext.destination);osc.start();osc.stop(audioContext.currentTime+(kind==='ultimate'?.5:.2));}catch{}}
 function showToast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2300);}
 const ELEMENT_SIGILS={
   inferno:'<path d="M24 4c2.6 7.4-6.2 9.4-6.2 16.2 0 4 2.8 6.8 6.2 6.8s6.2-2.8 6.2-6.8c0-3-1.8-5.2-2.2-8 5.2 3.4 8.2 8.6 8.2 13.8 0 8.4-6 14-14.2 14S10 34.8 10 26c0-9.2 8.6-13.2 14-22z" fill="currentColor" fill-opacity=".2"/><path d="M24 20c1.6 4-3.4 4.6-3.4 8.4 0 2.2 1.6 3.8 3.4 3.8s3.4-1.6 3.4-3.8c0-2.8-2.6-4-3.4-8.4z" fill="currentColor"/>',
@@ -415,15 +325,20 @@ function enterWaiting(){document.body.classList.remove('fight-active');['#hud1',
 function enterFight(){document.body.dataset.mode=mode;
 mode=mode==='training'?'training':mode==='online'?'online':'local';document.body.classList.add('fight-active');$('#hud1').classList.add('show');$('#hud2').classList.add('show');$('#center-hud').classList.add('show');$('#controls').classList.add('show');$('#mobile-controls').classList.add('show');$('#leave-match').classList.add('show');$('#control-p2').classList.toggle('hidden',mode!=='local');$('#status').textContent=mode==='online'?'ONLINE DUEL · ROOM '+room.toUpperCase():mode==='training'?'TRAINING MODE · PRACTICE YOUR ELEMENT':'LOCAL DUEL · TWO WARRIORS';$('#result').classList.remove('show');}
 function playerIdentity(){let id=sessionStorage.getItem('ec:player');if(!id){id='warrior-'+Math.random().toString(36).slice(2,11);sessionStorage.setItem('ec:player',id);}return id;}
-function connectOnline(){window.ecSelectedSent=false;manualDisconnect=false;onlineState=null;previousOnlineView=null;lastOnlineInputSignature='';lastOnlineInputAt=0;onlineInputSuspended=false;room=($('#room-code').value||room||'clash-arena').trim().toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18)||'clash-arena';onlineId??=playerIdentity();$('#select').classList.add('hidden');$('#status').textContent=reconnectAttempts?'RECONNECTING TO ARENA…':'CONNECTING TO ARENA…';const proto=location.protocol==='https:'?'wss:':'ws:';const ws=new WebSocket(`${proto}//${location.host}/ws/${encodeURIComponent(room)}`);online=ws;ws.addEventListener('open',()=>{reconnectAttempts=0;clearTimeout(reconnectTimer);ws.send(JSON.stringify({type:'join',playerId:onlineId}));$('#status').textContent='CONNECTED · WAITING FOR OPPONENT';});ws.addEventListener('message',(ev)=>{let msg;try{msg=JSON.parse(ev.data);}catch{return;}if(msg.type==='state'){previousOnlineView=onlineState?.view??msg.view;onlineState=msg;onlineSnapshotAt=performance.now();if(msg.status==='playing'||msg.status==='over'){const mine=msg.view?.fighters?.find(f=>f.id===onlineId);if(!window.ecSelectedSent && msg.status==='playing' && msg.view?.tick<=240 && mine?.element!==ELEMENTS[selected[0]].id){ws.send(JSON.stringify({type:'action',action:{type:'select',element:ELEMENTS[selected[0]].id}}));window.ecSelectedSent=true;}else if(msg.view?.tick>240||mine?.element===ELEMENTS[selected[0]].id){window.ecSelectedSent=true;}enterFight();$('#status').textContent=msg.connectedPlayers<2?'WAITING FOR OPPONENT…':'ONLINE DUEL · ROOM '+room.toUpperCase();if(msg.status==='over'||msg.view?.phase==='over'){const winner=msg.view?.winner;$('#result-title').textContent=msg.view?.draw?'DRAW':winner===onlineId?'VICTORY':'DEFEAT';$('#result-sub').textContent='THE ARENA REMEMBERS';$('#result').classList.add('show');}}else if(msg.status==='waiting'){enterWaiting();$('#status').textContent='WAITING FOR A SECOND WARRIOR · SHARE ROOM: '+room.toUpperCase();}}else if(msg.type==='error')showToast(msg.error.toUpperCase());});ws.addEventListener('close',()=>{if(online!==ws)return;online=null;if(mode==='online'&&!manualDisconnect){reconnectAttempts++;const wait=Math.min(6000,800*2**Math.min(reconnectAttempts-1,3));$('#status').textContent=`CONNECTION LOST · RECONNECTING IN ${Math.ceil(wait/1000)}S`;reconnectTimer=setTimeout(connectOnline,wait);}});}
+function connectOnline(){lastImpact=-1;window.ecSelectedSent=false;manualDisconnect=false;onlineState=null;previousOnlineView=null;lastOnlineInputSignature='';lastOnlineInputAt=0;onlineInputSuspended=false;room=($('#room-code').value||room||'clash-arena').trim().toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18)||'clash-arena';onlineId??=playerIdentity();$('#select').classList.add('hidden');$('#status').textContent=reconnectAttempts?'RECONNECTING TO ARENA…':'CONNECTING TO ARENA…';const proto=location.protocol==='https:'?'wss:':'ws:';const ws=new WebSocket(`${proto}//${location.host}/ws/${encodeURIComponent(room)}`);online=ws;ws.addEventListener('open',()=>{reconnectAttempts=0;clearTimeout(reconnectTimer);ws.send(JSON.stringify({type:'join',playerId:onlineId}));$('#status').textContent='CONNECTED · WAITING FOR OPPONENT';});ws.addEventListener('message',(ev)=>{let msg;try{msg=JSON.parse(ev.data);}catch{return;}if(msg.type==='state'){previousOnlineView=onlineState?.view??msg.view;onlineState=msg;onlineSnapshotAt=performance.now();if(msg.status==='playing'||msg.status==='over'){const mine=msg.view?.fighters?.find(f=>f.id===onlineId);if(!window.ecSelectedSent && msg.status==='playing' && msg.view?.tick<=240 && mine?.element!==ELEMENTS[selected[0]].id){ws.send(JSON.stringify({type:'action',action:{type:'select',element:ELEMENTS[selected[0]].id}}));window.ecSelectedSent=true;}else if(msg.view?.tick>240||mine?.element===ELEMENTS[selected[0]].id){window.ecSelectedSent=true;}enterFight();$('#status').textContent=msg.connectedPlayers<2?'WAITING FOR OPPONENT…':'ONLINE DUEL · ROOM '+room.toUpperCase();if(msg.status==='over'||msg.view?.phase==='over'){const winner=msg.view?.winner;$('#result-title').textContent=msg.view?.draw?'DRAW':winner===onlineId?'VICTORY':'DEFEAT';$('#result-sub').textContent='THE ARENA REMEMBERS';$('#result').classList.add('show');}}else if(msg.status==='waiting'){enterWaiting();$('#status').textContent='WAITING FOR A SECOND WARRIOR · SHARE ROOM: '+room.toUpperCase();}}else if(msg.type==='error')showToast(msg.error.toUpperCase());});ws.addEventListener('close',()=>{if(online!==ws)return;online=null;if(mode==='online'&&!manualDisconnect){reconnectAttempts++;const wait=Math.min(6000,800*2**Math.min(reconnectAttempts-1,3));$('#status').textContent=`CONNECTION LOST · RECONNECTING IN ${Math.ceil(wait/1000)}S`;reconnectTimer=setTimeout(connectOnline,wait);}});}
 
 function sendOnlineInput(force=false){if(mode!=='online'||!online||online.readyState!==WebSocket.OPEN||onlineState?.status!=='playing'||onlineInputSuspended)return;const inp=keyControl(controls[0],0),pulse=inp.attack||inp.skill||inp.dash||inp.ult||inp.jump||inp.heavy,input={mx:inp.mx,mz:inp.mz,attack:inp.attackHeld||inp.attack,skill:inp.skillHeld||inp.skill,dash:inp.dashHeld||inp.dash,guard:inp.guard,ultimate:inp.ultHeld||inp.ult,jump:inp.jumpHeld||inp.jump,heavy:inp.heavyHeld||inp.heavy},signature=JSON.stringify(input),now=performance.now();if(signature===lastOnlineInputSignature||(!force&&!pulse&&now-lastOnlineInputAt<50))return;online.send(JSON.stringify({type:'action',action:{type:'input',input}}));lastOnlineInputSignature=signature;lastOnlineInputAt=now;}
 function sendOnlineNeutral(){if(mode!=='online'||!online||online.readyState!==WebSocket.OPEN||onlineState?.status!=='playing')return;const input={mx:0,mz:0,attack:false,skill:false,dash:false,guard:false,ultimate:false,jump:false,heavy:false},signature=JSON.stringify(input);if(signature===lastOnlineInputSignature)return;online.send(JSON.stringify({type:'action',action:{type:'input',input}}));lastOnlineInputSignature=signature;lastOnlineInputAt=performance.now();}
 $('#leave-match').addEventListener('click',()=>$('#return-menu').click());$('#rematch').addEventListener('click',()=>{if(mode==='online'&&online?.readyState===WebSocket.OPEN){online.send(JSON.stringify({type:'reset'}));$('#result').classList.remove('show');}else{local=newLocal(mode==='training');$('#result').classList.remove('show');}});$('#return-menu').addEventListener('click',()=>{manualDisconnect=true;clearTimeout(reconnectTimer);if(online){if(online.readyState===WebSocket.OPEN)online.send(JSON.stringify({type:'leave'}));online.close();online=null;}onlineState=null;local=null;mode='menu';$('#result').classList.remove('show');$('#hud1').classList.remove('show');$('#hud2').classList.remove('show');$('#center-hud').classList.remove('show');$('#controls').classList.remove('show');$('#mobile-controls').classList.remove('show');$('#leave-match').classList.remove('show');document.body.classList.remove('fight-active');$('#menu').classList.remove('hidden');$('#status').textContent='CHOOSE YOUR ELEMENT';window.ecSelectedSent=false;});
 $('#local-mode').addEventListener('click',()=>openSelect('local'));$('#training-mode').addEventListener('click',()=>openSelect('training'));$('#online-mode').addEventListener('click',()=>{$('#room-row').classList.toggle('hidden');});$('#join-online').addEventListener('click',()=>openSelect('online'));$('#begin').addEventListener('click',startGame);$('#back-menu').addEventListener('click',()=>{$('#select').classList.add('hidden');$('#menu').classList.remove('hidden');mode='menu';});
-window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();if(e.code==='Enter'&&document.body.classList.contains('fight-active'))e.preventDefault();if(!keys.has(e.code))pressed.add(e.code);keys.add(e.code);if(['KeyF','KeyJ'].includes(e.code))playCue('hit',selected[0]);else if(['KeyG','KeyK'].includes(e.code))playCue('skill',selected[0]);else if(['KeyR','KeyU'].includes(e.code))playCue('ultimate',selected[0]);else if(['KeyH','Semicolon'].includes(e.code))playCue('guard',selected[0]);else if(['KeyQ','KeyO'].includes(e.code))playCue('hit',selected[0]);else if(['ShiftLeft','KeyL'].includes(e.code))playCue('dash',selected[0]);if(mode==='online')sendOnlineInput(true);});window.addEventListener('keyup',e=>{keys.delete(e.code);pressed.delete(e.code);if(mode==='online')sendOnlineInput(true);});window.addEventListener('blur',()=>{keys.clear();pressed.clear();pointerKeys.clear();if(mode==='online'){onlineInputSuspended=true;sendOnlineNeutral();}});window.addEventListener('focus',()=>{if(mode==='online'){onlineInputSuspended=false;lastOnlineInputSignature='';sendOnlineInput(true);}});document.addEventListener('visibilitychange',()=>{if(document.hidden){if(mode==='online'){onlineInputSuspended=true;sendOnlineNeutral();}}else if(mode==='online'){onlineInputSuspended=false;lastOnlineInputSignature='';sendOnlineInput(true);}});document.querySelectorAll('#mobile-controls button').forEach(b=>{const k=b.dataset.key;const down=e=>{e.preventDefault();pointerKeys.add(k);keys.add(k);pressed.add(k);if(mode==='online')sendOnlineInput(true);};const up=e=>{e.preventDefault();pointerKeys.delete(k);keys.delete(k);pressed.delete(k);if(mode==='online')sendOnlineInput(true);};b.addEventListener('pointerdown',e=>{down(e);if(k==='KeyF')playCue('hit',selected[0]);if(k==='KeyG')playCue('skill',selected[0]);if(k==='KeyR')playCue('ultimate',selected[0]);if(k==='KeyH')playCue('guard',selected[0]);if(k==='ShiftLeft')playCue('dash',selected[0]);});b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);b.addEventListener('pointerleave',up);});
+window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();if(e.code==='Enter'&&document.body.classList.contains('fight-active'))e.preventDefault();if(!keys.has(e.code))pressed.add(e.code);keys.add(e.code);if(mode==='online')sendOnlineInput(true);});window.addEventListener('keyup',e=>{keys.delete(e.code);if(mode==='online')pressed.delete(e.code);if(mode==='online')sendOnlineInput(true);});window.addEventListener('blur',()=>{keys.clear();pressed.clear();pointerKeys.clear();if(mode==='online'){onlineInputSuspended=true;sendOnlineNeutral();}});window.addEventListener('focus',()=>{if(mode==='online'){onlineInputSuspended=false;lastOnlineInputSignature='';sendOnlineInput(true);}});document.addEventListener('visibilitychange',()=>{if(document.hidden){if(mode==='online'){onlineInputSuspended=true;sendOnlineNeutral();}}else if(mode==='online'){onlineInputSuspended=false;lastOnlineInputSignature='';sendOnlineInput(true);}});document.querySelectorAll('#mobile-controls button').forEach(b=>{const k=b.dataset.key;const down=e=>{e.preventDefault();pointerKeys.add(k);keys.add(k);pressed.add(k);if(mode==='online')sendOnlineInput(true);};const up=e=>{e.preventDefault();pointerKeys.delete(k);keys.delete(k);if(mode==='online')pressed.delete(k);if(mode==='online')sendOnlineInput(true);};b.addEventListener('pointerdown',e=>{down(e);});b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);b.addEventListener('pointerleave',up);});
 setInterval(sendOnlineInput,50);setInterval(()=>{if(online?.readyState===WebSocket.OPEN)online.send('__ping');},30000);
-function interpolatedOnlineView(now){const current=onlineState?.view;if(!current)return null;const previous=previousOnlineView;if(!previous?.fighters?.length)return current;const alpha=Math.max(0,Math.min(1,(now-onlineSnapshotAt)/50));const fighters=current.fighters.map(f=>{const p=previous.fighters.find(x=>x.id===f.id);return p?{...f,x:p.x+(f.x-p.x)*alpha,z:p.z+(f.z-p.z)*alpha,y:Math.max(0,(p.y??0)+((f.y??0)-(p.y??0))*alpha)}:f;});const elapsed=Math.max(0,Math.min(.05,(now-onlineSnapshotAt)/1000));const projectiles=(current.projectiles??[]).map(p=>({...p,x:p.x+p.vx*elapsed,z:p.z+p.vz*elapsed}));return {...current,fighters,projectiles};}
+function interpolatedOnlineView(now){const current=onlineState?.view;if(!current)return null;const previous=previousOnlineView;if(!previous?.fighters?.length||current.fighters.some(f=>f.frozen))return current;const alpha=Math.max(0,Math.min(1,(now-onlineSnapshotAt)/50));const fighters=current.fighters.map(f=>{const p=previous.fighters.find(x=>x.id===f.id);return p?{...f,x:p.x+(f.x-p.x)*alpha,z:p.z+(f.z-p.z)*alpha,y:Math.max(0,(p.y??0)+((f.y??0)-(p.y??0))*alpha)}:f;});const elapsed=Math.max(0,Math.min(.05,(now-onlineSnapshotAt)/1000));const projectiles=(current.projectiles??[]).map(p=>({...p,x:p.x+p.vx*elapsed,z:p.z+p.vz*elapsed}));return {...current,fighters,projectiles};}
+// Keep the existing HUD slots. Replacing identical text every frame causes
+// layout work between combat ticks, especially while a hit is frozen.
+function setLabel(node,text){
+  if(node.textContent!==text)node.textContent=text;
+}
 function updateHud(fighters){
   if(!fighters?.length)return;
   const a=fighters[0],b=fighters[1];
@@ -433,8 +348,8 @@ function updateHud(fighters){
     hud.style.setProperty('--c',el.hex);
     const sigil=$('#sigil'+(i+1));
     if(sigil && sigil.dataset.element!==el.id){sigil.innerHTML=sigilMarkup(el.id);sigil.dataset.element=el.id;}
-    $('#name'+(i+1)).textContent=el.name;
-    $('#sub'+(i+1)).textContent=el.title;
+    setLabel($('#name'+(i+1)),el.name);
+    setLabel($('#sub'+(i+1)),f.blockstun?'BLOCK':f.combo>1?f.combo+' HIT COMBO':el.title);
     $('#hp'+(i+1)).style.width=Math.max(0,Math.min(100,f.hp))+'%';
     $('#en'+(i+1)).style.width=Math.max(0,Math.min(100,f.energy||0))+'%';
     hud.classList.toggle('low',(f.hp??100)<=30);
@@ -444,10 +359,55 @@ function updateHud(fighters){
   const ticks=onlineState?.view?.tick??local?.tick??0;
   const remaining=Math.max(0,99-Math.floor(ticks/20));
   const timer=$('#timer');
-  timer.textContent=String(remaining).padStart(2,'0');
+  setLabel(timer,String(remaining).padStart(2,'0'));
   timer.classList.toggle('low',remaining<=15);
-  $('#round').textContent=(local?.over||onlineState?.view?.phase==='over')?'MATCH OVER':'ROUND 01';
+  setLabel($('#round'),(local?.over||onlineState?.view?.phase==='over')?'MATCH OVER':'ROUND 01');
 }
 
-function animate(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;frame++;if(mode==='online'&&!onlineInputSuspended)sendOnlineInput();if(mode==='local'||mode==='training'){accumulator+=dt;while(accumulator>=1/60){localStep(1/60);accumulator-=1/60;}if(local){renderScene(now/1000,local.fighters,local.projectiles,local.effects,dt);updateHud(local.fighters);}}else if(mode==='online'&&onlineState?.view){accumulator=0;const v=interpolatedOnlineView(performance.now())??onlineState.view;renderScene(now/1000,v.fighters,v.projectiles,v.effects,dt);updateHud(onlineState.view.fighters);}else{accumulator=0;const preview=[{element:ELEMENTS[selected[0]].id,x:-3.4,z:0,hp:100,energy:0},{element:ELEMENTS[selected[1]].id,x:3.4,z:0,hp:100,energy:0}];renderScene(now/1000,preview,[],[],dt);}if(shake>0&&!reducedMotion){cameraYaw=Math.sin(now*.08)*shake;shake=Math.max(0,shake-dt);}else cameraYaw=0;pressed.clear();if(debugMode){fpsFrames++;if(now-fpsTime>500){$('#debug').textContent=`${Math.round(fpsFrames*1000/(now-fpsTime))} FPS · ${drawCalls} BATCHES · ${canvas.width}×${canvas.height}`;fpsFrames=0;fpsTime=now;}}requestAnimationFrame(animate);}
+function animate(now) {
+  const dt = Math.min(0.05, (now - last) / 1000 || 0);
+  last = now;
+  frame++;
+  if (mode === 'online' && !onlineInputSuspended) sendOnlineInput();
+  if (mode === 'local' || mode === 'training') {
+    accumulator += dt;
+    while (accumulator >= 1 / 60) {
+      localStep();
+      accumulator -= 1 / 60;
+    }
+    if (local) {
+      feedback(local);
+      renderScene(now / 1000, local.fighters, local.projectiles, local.effects, dt);
+      updateHud(local.fighters);
+    }
+  } else if (mode === 'online' && onlineState?.view) {
+    accumulator = 0;
+    const v = interpolatedOnlineView(performance.now()) ?? onlineState.view;
+    feedback(v);
+    renderScene(now / 1000, v.fighters, v.projectiles, v.effects, dt);
+    updateHud(onlineState.view.fighters);
+  } else {
+    accumulator = 0;
+    const preview = [
+      { element: ELEMENTS[selected[0]].id, x: -3.4, z: 0, hp: 100, energy: 0 },
+      { element: ELEMENTS[selected[1]].id, x: 3.4, z: 0, hp: 100, energy: 0 },
+    ];
+    renderScene(now / 1000, preview, [], [], dt);
+  }
+  if (shake > 0 && !reducedMotion) {
+    cameraYaw = Math.sin(now * 0.08) * shake * shake * 4;
+    shake = Math.max(0, shake - dt);
+  } else cameraYaw = 0;
+  if (!local || mode === 'online') pressed.clear();
+  if (debugMode) {
+    fpsFrames++;
+    if (now - fpsTime > 500) {
+      $('#debug').textContent =
+        `${Math.round((fpsFrames * 1000) / (now - fpsTime))} FPS · ${drawCalls} BATCHES · ${canvas.width}×${canvas.height}`;
+      fpsFrames = 0;
+      fpsTime = now;
+    }
+  }
+  requestAnimationFrame(animate);
+}
 requestAnimationFrame(animate);
