@@ -20,3 +20,5 @@ bundled locally for reference but the current arena does not load it.
 
 The local renderer bundles Three.js 0.187.0 under its MIT license at
 `../vendor/three/LICENSE`. No runtime requests leave the app host.
+
+The title uses Cinzel by Natanael Gama, distributed locally under the [SIL Open Font License 1.1](fonts/OFL.txt). The star field, galaxies, tree silhouettes and elemental symbols are original procedural artwork.

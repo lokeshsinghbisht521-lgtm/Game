@@ -14,7 +14,7 @@ const byId = (id) => ELEMENTS.find(e=>e.id===id)||ELEMENTS[0];
 let mode='menu', selected=[0,1], picker=0, local=null, online=null, onlineState=null, previousOnlineView=null, onlineSnapshotAt=0, onlineId=null, room='clash-arena', last=0, accumulator=0, frame=0, cameraYaw=0, shake=0, toastTimer=0, fpsTime=0, fpsFrames=0, reconnectTimer=null, reconnectAttempts=0, manualDisconnect=false;
 const debugMode=new URLSearchParams(location.search).get('debug')==='1';if(debugMode)$('#debug').classList.add('show');
 const keys=new Set(), pressed=new Set(), pointerKeys=new Set();
-const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let lastOnlineInputSignature='',lastOnlineInputAt=0,onlineInputSuspended=false;
 
 // ---------- Native WebGL2 renderer ----------
@@ -253,7 +253,7 @@ function feedback(view) {
   lastImpact = newest;
 }
 // ---------- Menus, networking and input ----------
-function playCue(kind,elementIndex=0){try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;audioContext??=new Audio();if(audioContext.state==='suspended')audioContext.resume();const osc=audioContext.createOscillator(),gain=audioContext.createGain();const e=ELEMENTS[elementIndex]||ELEMENTS[0];const base=[110,220,330,165,440,130][elementIndex]||220;osc.type=kind==='ultimate'?'sawtooth':kind==='hit'?'triangle':'sine';osc.frequency.setValueAtTime(kind==='guard'?660:base*(kind==='hit'?1.7:1),audioContext.currentTime);osc.frequency.exponentialRampToValueAtTime(Math.max(55,base*.55),audioContext.currentTime+.16);gain.gain.setValueAtTime(.0001,audioContext.currentTime);gain.gain.exponentialRampToValueAtTime(kind==='ultimate'?.12:.055,audioContext.currentTime+.012);gain.gain.exponentialRampToValueAtTime(.0001,audioContext.currentTime+(kind==='ultimate'?.48:.18));osc.connect(gain);gain.connect(audioContext.destination);osc.start();osc.stop(audioContext.currentTime+(kind==='ultimate'?.5:.2));}catch{}}
+function playCue(kind,elementIndex=0){if(!$("#sound").checked)return;try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;audioContext??=new Audio();if(audioContext.state==='suspended')audioContext.resume();const osc=audioContext.createOscillator(),gain=audioContext.createGain();const e=ELEMENTS[elementIndex]||ELEMENTS[0];const base=[110,220,330,165,440,130][elementIndex]||220;osc.type=kind==='ultimate'?'sawtooth':kind==='hit'?'triangle':'sine';osc.frequency.setValueAtTime(kind==='guard'?660:base*(kind==='hit'?1.7:1),audioContext.currentTime);osc.frequency.exponentialRampToValueAtTime(Math.max(55,base*.55),audioContext.currentTime+.16);gain.gain.setValueAtTime(.0001,audioContext.currentTime);gain.gain.exponentialRampToValueAtTime(kind==='ultimate'?.12:.055,audioContext.currentTime+.012);gain.gain.exponentialRampToValueAtTime(.0001,audioContext.currentTime+(kind==='ultimate'?.48:.18));osc.connect(gain);gain.connect(audioContext.destination);osc.start();osc.stop(audioContext.currentTime+(kind==='ultimate'?.5:.2));}catch{}}
 function showToast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2300);}
 const ELEMENT_SIGILS={
   inferno:'<path d="M24 4c2.6 7.4-6.2 9.4-6.2 16.2 0 4 2.8 6.8 6.2 6.8s6.2-2.8 6.2-6.8c0-3-1.8-5.2-2.2-8 5.2 3.4 8.2 8.6 8.2 13.8 0 8.4-6 14-14.2 14S10 34.8 10 26c0-9.2 8.6-13.2 14-22z" fill="currentColor" fill-opacity=".2"/><path d="M24 20c1.6 4-3.4 4.6-3.4 8.4 0 2.2 1.6 3.8 3.4 3.8s3.4-1.6 3.4-3.8c0-2.8-2.6-4-3.4-8.4z" fill="currentColor"/>',
@@ -285,6 +285,7 @@ function refreshCharacterCards(){
 function selectWarrior(index){
   selected[picker]=index;
   refreshCharacterCards();
+  if(mode==='roster') {$('#select-lead').textContent=ELEMENTS[index].title;return;}
   if(mode==='local'&&picker===0){
     picker=1;
     $('#select-lead').textContent='Player 2, choose your warrior.';
@@ -296,12 +297,15 @@ function selectWarrior(index){
 }
 
 function openSelect(nextMode){
+  $('#begin').hidden=nextMode==='roster';
+  $('#room-row').classList.add('hidden');
   mode=nextMode;
   picker=0;
   $('#menu').classList.add('hidden');
   $('#select').classList.remove('hidden');
   $('#select-lead').textContent=nextMode==='local'?'Player 1 chooses first. Player 2 chooses next.':nextMode==='training'?'Choose your warrior. The training rival will adapt to your movement.':'Choose your warrior before entering the online arena.';
   $('#select-eyebrow').textContent=nextMode==='online'?'ONLINE ARENA · YOUR WARRIOR':'CHOOSE YOUR WARRIOR';
+  if(mode==='roster')$('#select-lead').textContent='Choose a fighter to inspect their strengths.';
   const grid=$('#character-grid');
   grid.innerHTML='';
   ELEMENTS.forEach((e,i)=>{
@@ -368,6 +372,7 @@ function animate(now) {
   const dt = Math.min(0.05, (now - last) / 1000 || 0);
   last = now;
   frame++;
+  if (!$('#menu').classList.contains('hidden')) {requestAnimationFrame(animate);return;}
   if (mode === 'online' && !onlineInputSuspended) sendOnlineInput();
   if (mode === 'local' || mode === 'training') {
     accumulator += dt;
@@ -411,3 +416,50 @@ function animate(now) {
   requestAnimationFrame(animate);
 }
 requestAnimationFrame(animate);
+
+// The orbit is drawn once at twice display resolution.
+const orbit=$('.orbit canvas').getContext('2d');
+orbit.translate(600,600);
+let seed=7;
+const roll=()=> (seed=seed*16807%2147483647)/2147483647;
+for(const radius of [481,492,497,517]){
+  orbit.beginPath(); orbit.arc(0,0,radius,0,2*Math.PI);
+  orbit.strokeStyle=radius===492?'#ffe297':'#fee6ac69';
+  orbit.lineWidth=radius===492?2:1; orbit.stroke();
+}
+for(let i=0;i<2200;i++){
+  const t=roll()*Math.PI*2, r=492+(roll()-.5)*(roll()**3*159+16);
+  const x=r*Math.cos(t),y=r*Math.sin(t),s=roll()**4*3+.6;
+  orbit.fillStyle='rgba(255,231,168,'+(.18+roll()*.82)+')';
+  orbit.beginPath();orbit.arc(x,y,s,0,Math.PI*2);orbit.fill();
+  if(i%31===0){
+    orbit.save(); orbit.translate(x,y);
+    orbit.shadowColor='#ffc956';orbit.shadowBlur=12;orbit.fillStyle='#fffddf';
+    orbit.beginPath();
+    for(let j=0;j<8;j++){const d=j%2?3:roll()*15+7;orbit.lineTo(0,d);orbit.rotate(Math.PI/4)}
+    orbit.fill();orbit.restore();
+  }
+}
+const menu=$('#menu');
+function wakeMenu(){
+  menu.classList.add('started');
+  $('#local-mode').focus();
+}
+menu.addEventListener('click',event=>{
+  if(!event.target.closest('nav,dialog,.room-row'))wakeMenu();
+});
+window.addEventListener('keydown',event=>{
+  if(menu.classList.contains('hidden')||$('#preferences').open||event.target.matches('input'))return;
+  if(!menu.classList.contains('started')&&!event.target.closest('nav')){
+    event.preventDefault();wakeMenu();return;
+  }
+  if(event.code==='Escape')$('#room-row').classList.add('hidden');
+  const items=[...menu.querySelectorAll('nav button')];
+  const d={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[event.code];
+  if(d){event.preventDefault();items[(items.indexOf(document.activeElement)+d+items.length)%items.length].focus()}
+});
+$('#settings-mode').onclick=()=>$('#preferences').showModal();
+$('#roster-mode').onclick=()=>openSelect('roster');
+$('#motion').checked=reducedMotion;
+$('#motion').onchange=e=>{reducedMotion=e.target.checked};
+$('#online-mode').addEventListener('click',()=>{if(!$('#room-row').classList.contains('hidden'))$('#room-code').focus()});

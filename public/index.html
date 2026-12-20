@@ -243,6 +243,7 @@ body.fight-active .control b{color:#f0f7ff}
   #grain{display:none}
 }
 </style>
+<link rel="stylesheet" href="/visual.css">
 </head>
 <body>
 <div id="game">
@@ -287,17 +288,18 @@ body.fight-active .control b{color:#f0f7ff}
   </div>
   <div id="toast" role="status" aria-live="polite"></div><div id="debug" aria-live="off"></div>
 
-  <section class="panel" id="menu">
-    <div class="eyebrow">A NEW AGE OF ELEMENTAL WARRIORS</div>
-    <h1 class="hero-title">COMMAND<br><span>THE ELEMENTS.</span></h1>
-    <p class="lead">Six warriors. Six forces. One arena. Master your element, read your rival, and unleash the power that decides the clash.</p>
-    <div class="mode-grid">
-      <button class="mode" id="local-mode"><strong>LOCAL DUEL</strong><small>Two players · one keyboard · same arena</small></button>
-      <button class="mode" id="online-mode"><strong>ONLINE DUEL</strong><small>Challenge a player with a room code</small></button>
-      <button class="mode" id="training-mode"><strong>TRAINING</strong><small>Learn movement, guard and elemental skills</small></button>
+  <section id="menu">
+    <div class="orbit"><canvas width="1200" height="1200" aria-hidden="true"></canvas><div class="orb" style="--a:-60deg;--gem:#238eff;--light:#b0faff"><svg viewBox="0 0 48 48"><path stroke-linecap="round" stroke-linejoin="round" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.54" d="M24 4C20 13 10 22 10 30a14 14 0 1028 0C38 22 28 13 24 4M15 28q1 10 10 10"/></svg></div><div class="orb" style="--a:0deg;--gem:#371759;--light:#ffd18d"><svg viewBox="0 0 48 48"><path stroke-linecap="round" stroke-linejoin="round" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.54" d="M5 36L16 6l-2 17zm10 5L29 4l-3 21zm12-1L42 9l-4 19z"/></svg></div><div class="orb" style="--a:60deg;--gem:#14b765;--light:#dbff99"><svg viewBox="0 0 48 48"><path stroke-linecap="round" stroke-linejoin="round" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.54" d="M10 36Q2 14 39 6q5 35-25 33l17-22zM6 44l25-27"/></svg></div><div class="orb" style="--a:120deg;--gem:#e62c16;--light:#ffda57"><svg viewBox="0 0 48 48"><path stroke-linecap="round" stroke-linejoin="round" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.54" d="M24 3c8 12-6 12 2 22 1-6 7-6 6-14 22 30-12 41-20 24-6-11 7-17 12-32M22 43q-6-9 3-15 8 9 1 15"/></svg></div><div class="orb" style="--a:240deg;--gem:#edac09;--light:#fff89d"><svg viewBox="0 0 48 48"><path stroke-linecap="round" stroke-linejoin="round" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.54" d="M28 3L7 27h14l-5 18 25-28H27z"/></svg></div><div class="orb" style="--a:180deg;--gem:#c8531d;--light:#ffeb8d"><svg viewBox="0 0 48 48"><path stroke-linecap="round" stroke-linejoin="round" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0" d="M4 26h24c11 0 13-17 2-17-6 0-8 6-6 9M7 33h19c8 0 8 9 1 9M5 19h7q9 0 6-8"/></svg></div>
+      <h1>Elemental<span>Clash</span></h1>
     </div>
+    <button id="start-prompt">Press any key / tap to start</button>
+    <nav aria-label="Main menu">
+      <button id="local-mode">Local</button><button id="online-mode">Online</button>
+      <button id="training-mode">Training</button><button id="roster-mode">Characters</button>
+      <button id="settings-mode">Settings</button>
+    </nav>
+    <dialog id="preferences"><h2>Settings</h2><label><input type="checkbox" id="sound" checked> Sound effects</label><label><input type="checkbox" id="motion"> Reduce camera motion</label><form method="dialog"><button>Back</button></form></dialog>
     <div class="room-row hidden" id="room-row"><input id="room-code" maxlength="18" placeholder="ENTER ROOM CODE" value="clash-arena" aria-label="Room code" /><button class="primary" id="join-online">ENTER ARENA</button></div>
-    <p class="hint" style="margin-top:20px">DESKTOP: FULL KEYBOARD CONTROLS · MOBILE: ON-SCREEN ACTIONS · ONLINE MATCHES REQUIRE TWO PLAYERS IN THE SAME ROOM</p>
   </section>
 
   <section class="panel hidden" id="select">
