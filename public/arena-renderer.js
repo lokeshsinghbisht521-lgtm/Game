@@ -236,7 +236,7 @@ export function createArenaRenderer(canvas) {
   let elapsed = 0;
   const colorTmp = new THREE.Color();
 
-  function render(t, list = [], projectiles = [], effects = [], yaw = 0, delta = 1 / 60) {
+  function render(t, list = [], projectiles = [], effects = [], yaw = 0, delta = 1 / 60, props) {
     const w = surface.clientWidth, h = surface.clientHeight;
     if (!w || !h) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.6);
@@ -367,7 +367,7 @@ export function createArenaRenderer(canvas) {
       if (i >= Math.min(ultSlot, ultimatePool.length)) ultimatePool[i].group.visible = false;
     }
 
-    driftPetals(elapsed);
+    driftPetals(elapsed,props);
     updateSparks(dt);
     renderer.render(scene, camera);
   }

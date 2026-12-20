@@ -26,3 +26,5 @@ The title uses Cinzel by Natanael Gama, distributed locally under the [SIL Open 
 The courtyard geometry and procedural textures (fir, granite, scarlet, slabs and summit WebP files) are original project artwork. No external stage assets are required.
 
 The six portraits in portraits/ are local renders of the game fighters using the same licensed base meshes and project costumes described above.
+
+Client physics uses the single-threaded WebAssembly distribution of [jolt-physics 1.1.2](https://www.npmjs.com/package/jolt-physics/v/1.1.2), copyright Jorrit Rouwe, bundled in [vendor/jolt](../vendor/jolt/) under the [MIT license](../vendor/jolt/LICENSE).

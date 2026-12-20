@@ -1,3 +1,4 @@
+import {colliders,loadStagePhysics} from './stage-physics.js';
 import {setup, applyAction} from './combat.js';
 /* ELEMENTAL CLASH — native WebGL2 renderer + local and room-based combat. */
 const $ = (s) => document.querySelector(s);
@@ -170,7 +171,7 @@ function drawFighter(f,index,t){const el=byId(f.element),c=el.color,a=el.accent;
   if(f.guard)part('torus',0,1.0,.08,1.05,.045,.8,t*.5,0,a,glow);
 }
 let arenaRenderer=null; import('./arena-renderer.js').then(m=>m.createArenaRenderer(canvas)).then(r=>{arenaRenderer=r;}).catch(e=>console.error('Enhanced arena renderer unavailable; using fallback',e));
-function renderScene(t, fighters, projectiles=[], effects=[], delta=1/60){if(arenaRenderer){arenaRenderer.render(t,fighters,projectiles,effects,cameraYaw,delta);return;}if(!gl||!program)return;const dpr=Math.min(devicePixelRatio||1,innerWidth<700?1.25:1.65),w=Math.floor(innerWidth*dpr),h=Math.floor(innerHeight*dpr);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const aspect=w/h,fov=innerWidth<700?Math.PI/3:Math.PI/4;const minX=fighters.length?Math.min(...fighters.map(f=>f.x??0)):-3.4,maxX=fighters.length?Math.max(...fighters.map(f=>f.x??0)):3.4;const centerX=(minX+maxX)*.5,centerZ=fighters.length?fighters.reduce((sum,f)=>sum+(f.z??0),0)/fighters.length:0;const spanX=maxX-minX+6;const distance=Math.max(16,spanX/(2*Math.tan(fov*.5)*aspect));eye=[centerX+Math.sin(cameraYaw)*distance*.05,.3+distance*.42,centerZ+distance];const proj=perspective(fov,aspect,.1,100),view=lookAt(eye,[centerX,.3,centerZ],[0,1,0]);vp=mul(proj,view);batches.clear();gl.useProgram(program);gl.uniformMatrix4fv(loc.uVP,false,new Float32Array(vp));gl.uniform3fv(loc.uEye,new Float32Array(eye));drawArena(t);fighters.forEach((f,i)=>drawFighter(f,i,t));for(const p of projectiles){const e=byId(p.element);draw('sphere',compose(p.x,.8,p.z,.19,.19,.19,t*4),e.accent,e.color.map(v=>v*.9));draw('torus',compose(p.x,.8,p.z,.32,.025,.32,t*4),e.color,e.color);draw('sphere',compose(p.x-p.vx*.035,.8,p.z-p.vz*.035,.12,.12,.12,t*4),e.color,e.color.map(v=>v*.7));draw('sphere',compose(p.x-p.vx*.07,.8,p.z-p.vz*.07,.07,.07,.07,t*4),e.color,e.color.map(v=>v*.45));}for(const e of effects){const el=byId(e.element);const life=e.life??8;const radius=e.kind==='ultimate'?Math.max(.4,(24-life)*.18):Math.max(.25,(8-life)*.16);if(!reducedMotion||e.kind!=='ultimate')draw('torus',compose(e.x,.12,e.z,radius,.05,radius,t*.3),el.color,el.color);}flushBatches();}
+function renderScene(t, fighters, projectiles=[], effects=[], delta=1/60, props){if(arenaRenderer){arenaRenderer.render(t,fighters,projectiles,effects,cameraYaw,delta,props);return;}if(!gl||!program)return;const dpr=Math.min(devicePixelRatio||1,innerWidth<700?1.25:1.65),w=Math.floor(innerWidth*dpr),h=Math.floor(innerHeight*dpr);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const aspect=w/h,fov=innerWidth<700?Math.PI/3:Math.PI/4;const minX=fighters.length?Math.min(...fighters.map(f=>f.x??0)):-3.4,maxX=fighters.length?Math.max(...fighters.map(f=>f.x??0)):3.4;const centerX=(minX+maxX)*.5,centerZ=fighters.length?fighters.reduce((sum,f)=>sum+(f.z??0),0)/fighters.length:0;const spanX=maxX-minX+6;const distance=Math.max(16,spanX/(2*Math.tan(fov*.5)*aspect));eye=[centerX+Math.sin(cameraYaw)*distance*.05,.3+distance*.42,centerZ+distance];const proj=perspective(fov,aspect,.1,100),view=lookAt(eye,[centerX,.3,centerZ],[0,1,0]);vp=mul(proj,view);batches.clear();gl.useProgram(program);gl.uniformMatrix4fv(loc.uVP,false,new Float32Array(vp));gl.uniform3fv(loc.uEye,new Float32Array(eye));drawArena(t);fighters.forEach((f,i)=>drawFighter(f,i,t));for(const p of projectiles){const e=byId(p.element);draw('sphere',compose(p.x,.8,p.z,.19,.19,.19,t*4),e.accent,e.color.map(v=>v*.9));draw('torus',compose(p.x,.8,p.z,.32,.025,.32,t*4),e.color,e.color);draw('sphere',compose(p.x-p.vx*.035,.8,p.z-p.vz*.035,.12,.12,.12,t*4),e.color,e.color.map(v=>v*.7));draw('sphere',compose(p.x-p.vx*.07,.8,p.z-p.vz*.07,.07,.07,.07,t*4),e.color,e.color.map(v=>v*.45));}for(const e of effects){const el=byId(e.element);const life=e.life??8;const radius=e.kind==='ultimate'?Math.max(.4,(24-life)*.18):Math.max(.25,(8-life)*.16);if(!reducedMotion||e.kind!=='ultimate')draw('torus',compose(e.x,.12,e.z,radius,.05,radius,t*.3),el.color,el.color);}flushBatches();}
 
 // ---------- Local simulation ----------
 const controls = [
@@ -240,6 +241,7 @@ function keyControl(c, index = 0) {
 }
 let lastImpact = -1;
 function newLocal(training = false) {
+  previousTick=-1;physical=null;
   lastImpact = -1;
   accumulator = 0;
   pressed.clear();
@@ -542,28 +544,100 @@ function updateHud(fighters) {
   timer.classList.toggle('low', remaining <= 15);
   setLabel($('#round'), local?.over || onlineState?.view?.phase === 'over' ? 'MATCH OVER' : 'ROUND 01');
 }
+const physicsToggle = $('#physics'),
+  physicsStatus = $('#physics-status');
+let solver = null,
+  physical = null,
+  previousTick = -1;
+try {
+  physicsToggle.checked = localStorage.getItem('ec.physics') !== 'off';
+} catch {}
+function physicsFailed(error) {
+  console.warn('Jolt unavailable. Using match colliders.', error);
+  solver = physical = null;
+  physicsToggle.checked = false;
+  physicsStatus.textContent = 'Simple colliders · Jolt unavailable';
+}
+async function configurePhysics() {
+  previousTick = -1;
+  physical = null;
+  if (!physicsToggle.checked) {
+    physicsStatus.textContent = 'Simple colliders';
+    return;
+  }
+  physicsStatus.textContent = 'Loading…';
+  try {
+    solver = await loadStagePhysics();
+    if (physicsToggle.checked) physicsStatus.textContent = 'Active · 60 Hz';
+  } catch (error) {
+    physicsFailed(error);
+  }
+}
+physicsToggle.onchange = () => {
+  try {
+    localStorage.setItem('ec.physics', physicsToggle.checked ? 'on' : 'off');
+  } catch {}
+  configurePhysics();
+};
+configurePhysics();
+function stepStage(view) {
+  if (!physicsToggle.checked || !solver || view.phase !== 'fight' || view.paused || document.hidden) return;
+  try {
+    if (previousTick < 0 || view.tick < previousTick) solver.reset();
+    previousTick = view.tick;
+    physical = solver.step(view.fighters);
+  } catch (error) {
+    physicsFailed(error);
+  }
+}
+function drawMatch(view, now, dt) {
+  const fighters = physical
+    ? view.fighters.map((f, i) => ({ ...f, x: physical.fighters[i].x, z: physical.fighters[i].z }))
+    : colliders(view.fighters);
+  renderScene(now / 1000, fighters, view.projectiles, view.effects, dt, physical?.props);
+}
+document.addEventListener('visibilitychange', () => {
+  last = performance.now();
+  accumulator = 0;
+});
 function animate(now) {
   const dt = Math.min(0.05, (now - last) / 1000 || 0);
   last = now;
   frame++;
-  if (!$('#menu').classList.contains('hidden') || !$('#select').classList.contains('hidden')) {requestAnimationFrame(animate);return;}
+  if (
+    document.hidden ||
+    !$('#menu').classList.contains('hidden') ||
+    !$('#select').classList.contains('hidden')
+  ) {
+    if (!document.hidden) {
+      physical = null;
+      previousTick = -1;
+    }
+    requestAnimationFrame(animate);
+    return;
+  }
   if (mode === 'online' && !onlineInputSuspended) sendOnlineInput();
   if (mode === 'local' || mode === 'training') {
     accumulator += dt;
     while (accumulator >= 1 / 60) {
       localStep();
+      if (local) stepStage(local);
       accumulator -= 1 / 60;
     }
     if (local) {
       feedback(local);
-      renderScene(now / 1000, local.fighters, local.projectiles, local.effects, dt);
+      drawMatch(local, now, dt);
       updateHud(local.fighters);
     }
   } else if (mode === 'online' && onlineState?.view) {
-    accumulator = 0;
+    accumulator += dt;
     const v = interpolatedOnlineView(performance.now()) ?? onlineState.view;
     feedback(v);
-    renderScene(now / 1000, v.fighters, v.projectiles, v.effects, dt);
+    while (accumulator >= 1 / 60) {
+      stepStage(v);
+      accumulator -= 1 / 60;
+    }
+    drawMatch(v, now, dt);
     updateHud(onlineState.view.fighters);
   } else {
     accumulator = 0;

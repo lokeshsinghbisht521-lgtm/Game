@@ -1,8 +1,10 @@
+import { mounts, pebbles } from './stage-physics.js';
 import * as T from './vendor/three/three.module.js';
 import { mergeGeometries } from './vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 
-// All geometry is authored above the combat floor. Nothing here participates in collision.
+// The render floor is offset from the match and physics origin.
 export function courtyard(scene, ground, anisotropy) {
+  const rigs = [];
   const loader = new T.TextureLoader(),
     V = T.Vector3,
     pi = Math.PI;
@@ -31,7 +33,7 @@ export function courtyard(scene, ground, anisotropy) {
     tile = standard(0x233447);
   const lit = new T.MeshBasicMaterial({ color: 0xffc36a });
   const foliage = (name) =>
-    new T.MeshBasicMaterial({ map: texture(name), alphaTest: 0.49, side: T.DoubleSide, toneMapped: false });
+    new T.MeshBasicMaterial({ map: texture(name), alphaTest: 0.49, toneMapped: false });
   const pine = foliage('fir'),
     maple = foliage('scarlet');
   const root = new T.Group();
@@ -151,7 +153,7 @@ export function courtyard(scene, ground, anisotropy) {
     // Branching maple silhouettes with overlapping sprays of individually drawn leaves.
     for (let tree = 0; tree < 4; tree++) {
       const x = s * (11.6 + tree * 4.7),
-        z = -7.4 - tree * 1.6;
+        z = -9.55 - tree * 1.6; // Leave clearance for the suspended fists.
       const base = [x, 0, z],
         fork = [x + s * 0.52, 2.86, z - 0.3];
       beam(root, bark, base, fork, 0.54, 0.33);
@@ -177,8 +179,12 @@ export function courtyard(scene, ground, anisotropy) {
     }
     // Chiselled blocks with bevelled edges form a clenched stone hand.
     const hand = new T.Group();
-    root.add(hand);
-    hand.position.set(s * 7.4, 4.6, -6.7);
+    const pivot = new T.Group(),
+      chains = new T.Group();
+    const mount = new V(...mounts[rigs.length]);
+    rigs.push({ pivot, chains, mount, s });
+    pivot.add(hand);
+    scene.add(pivot, chains);
     hand.rotation.set(-0.22, -s * 0.42, -s * 0.24);
     function carve(x, y, z, w, h, d, rotation = 0) {
       const o = part(hand, new T.BoxGeometry(w, h, d, 5, 5, 5), granite, s * x, y, z),
@@ -209,7 +215,7 @@ export function courtyard(scene, ground, anisotropy) {
       for (let j = 0; j < 17; j++) {
         const t = j / 16;
         const link = part(
-          root,
+          chains,
           new T.TorusGeometry(0.228, 0.054, 6, 12),
           iron,
           s * (7.61 + t * 5.9),
@@ -251,19 +257,84 @@ export function courtyard(scene, ground, anisotropy) {
   );
   rays.rotation.z = -0.48;
   // Flatten static draw calls by material, preserving the combat camera.
-  root.updateMatrixWorld(true);
-  const batches = new Map();
-  root.traverse((o) => {
-    if (!o.isMesh || o === floor || o === rays) return;
-    const m = o.material;
-    if (!batches.has(m)) batches.set(m, []);
-    const g = o.geometry;
-    if (!m.map) g.deleteAttribute('uv');
-    batches.get(m).push(g.applyMatrix4(o.matrixWorld));
+  function batch(group, parent) {
+    group.updateMatrixWorld(true);
+    const batches = new Map();
+    group.traverse((o) => {
+      if (!o.isMesh || o === floor || o === rays) return;
+      const m = o.material;
+      if (!batches.has(m)) batches.set(m, []);
+      if (!m.map) o.geometry.deleteAttribute('uv');
+      batches.get(m).push(o.geometry.applyMatrix4(o.matrixWorld));
+    });
+    if (group === parent) group.clear();
+    for (const [material, parts] of batches) parent.add(new T.Mesh(mergeGeometries(parts), material));
+  }
+  batch(root, scene);
+  for (const { pivot, chains } of rigs) {
+    batch(pivot, pivot);
+    batch(chains, chains);
+    chains.matrixAutoUpdate = false;
+  }
+  const wrist = new V(),
+    delta = new V();
+  const chip = new T.DodecahedronGeometry(1);
+  const stones = pebbles.map(() => {
+    const mesh = new T.Mesh(chip, stone);
+    mesh.scale.set(0.15, 0.09, 0.11);
+    scene.add(mesh);
+    return mesh;
   });
-  for (const [m, parts] of batches) {
-    const batch = new T.Mesh(mergeGeometries(parts), m);
-    scene.add(batch);
+  const previous = [];
+  function swing(props) {
+    stones.forEach((mesh, i) => {
+      const pose = props?.[mounts.length + i];
+      if (previous[i + 2] === pose && mesh.userData.placed) return;
+      previous[i + 2] = pose;
+      mesh.userData.placed = true;
+      mesh.position.fromArray(pose?.position ?? pebbles[i]);
+      mesh.position.y += ground;
+      if (pose) mesh.quaternion.fromArray(pose.rotation);
+      else mesh.quaternion.identity();
+    });
+    rigs.forEach(({ pivot, chains, mount, s }, i) => {
+      const pose = props?.[i];
+      if (previous[i] === pose && pivot.userData.placed) return;
+      previous[i] = pose;
+      pivot.userData.placed = true;
+      if (pose) {
+        pivot.position.fromArray(pose.position);
+        pivot.quaternion.fromArray(pose.rotation);
+      } else {
+        pivot.position.copy(mount);
+        pivot.quaternion.identity();
+      }
+      // Shear the batched links linearly from full wrist motion to zero at the anchors.
+      wrist.set(0.21 * s, -0.98, 0.31);
+      delta.copy(wrist).applyQuaternion(pivot.quaternion).sub(wrist).add(pivot.position).sub(mount);
+      const k = -s / 5.9,
+        offset = 13.51 / 5.9;
+      chains.matrix.set(
+        1 + k * delta.x,
+        0,
+        0,
+        offset * delta.x,
+        k * delta.y,
+        1,
+        0,
+        ground + offset * delta.y,
+        k * delta.z,
+        0,
+        1,
+        offset * delta.z,
+        0,
+        0,
+        0,
+        1,
+      );
+      chains.matrixWorldNeedsUpdate = true;
+      pivot.position.y += ground;
+    });
   }
   scene.attach(rays);
   scene.attach(floor);
@@ -295,7 +366,8 @@ export function courtyard(scene, ground, anisotropy) {
     petals.setColorAt(i, new T.Color([0xb61910, 0xe33614, 0x8d1120, 0xf66618][i % 4]));
   }
   petals.frustumCulled = false;
-  return (t) => {
+  return (t, props) => {
+    swing(props);
     for (let i = 0; i < 106; i++) {
       const [x, y, z] = seeds[i];
       pose.position.set(x + Math.sin(t * 0.67 + i) * 1.13, ground + ((y + 10 - ((t * 0.76) % 10)) % 10), z);
