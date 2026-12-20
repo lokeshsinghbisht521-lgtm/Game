@@ -282,9 +282,8 @@ export function createArenaRenderer(canvas) {
     const now = performance.now();
     const real = lastNow ? (now - lastNow) / 1000 : 1 / 60;
     lastNow = now;
-    qualityTime += Math.min(0.25, real);
+    qualityTime += Math.min(0.5, real);
     qualityFrames++;
-    if (qualityCooldown > 0) qualityCooldown--;
     // Short probing windows at first so a slow GPU reaches its level quickly.
     if (qualityTime < (probeWindows < 5 ? 0.55 : 1.1)) return;
     const fps = qualityFrames / (qualityTime - probePause);
@@ -292,17 +291,21 @@ export function createArenaRenderer(canvas) {
     probeWindows++;
     qualityTime = 0;
     qualityFrames = 0;
-    // Drop fast when below target; climb back only after several steady windows.
+    if (qualityCooldown > 0) qualityCooldown--;
+    // Drop fast when below target. Climb back only with clear headroom for a
+    // long steady run, so two neighbouring levels do not flip back and forth.
     if (fps < 55 && qualityLevel < QUALITY.length - 1) {
       applyQuality(qualityLevel + 1);
       goodWindows = 0;
-      qualityCooldown = 1;
-      probePause = 0.25;
-    } else if (fps > 59.5 && qualityLevel > 0 && qualityCooldown === 0) {
-      if (++goodWindows >= 4) {
+      qualityCooldown = 5;
+      probePause = 0;
+    } else if (fps > 62 && qualityLevel > 0 && qualityCooldown === 0) {
+      goodWindows += fps > 90 ? 3 : 1;
+      if (goodWindows >= 6) {
         applyQuality(qualityLevel - 1);
         goodWindows = 0;
-        qualityCooldown = 4;
+        qualityCooldown = 5;
+        probePause = 0;
       }
     } else goodWindows = 0;
   }

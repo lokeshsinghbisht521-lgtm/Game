@@ -29,4 +29,6 @@ The six portraits in portraits/ and the reference renders in `screenshots/fighte
 
 Each fighter's hair (fitted scalp cap plus tapered strand meshes), beard, armour changes and elemental hand/trail effects are original project code built from the character blueprints. No new external assets were added for this pass; the effects use procedural canvas textures generated at load, and no image from any reference sheet is embedded.
 
+Performance pass: the skinned bodies and heavy costume and hair meshes are simplified at load by a small vertex-cluster step in `../fighter-sculpt.js` (finer on the head), and the arena renderer picks a quality level from measured frame time. Each level lowers the pixel ratio cap, the shadow map size and refresh rate, the aura sprite count and the petal refresh rate. `?quality=0..5` forces a level and `?aura=off` removes the auras.
+
 Client physics uses the single-threaded WebAssembly distribution of [jolt-physics 1.1.2](https://www.npmjs.com/package/jolt-physics/v/1.1.2), copyright Jorrit Rouwe, bundled in [vendor/jolt](../vendor/jolt/) under the [MIT license](../vendor/jolt/LICENSE).
